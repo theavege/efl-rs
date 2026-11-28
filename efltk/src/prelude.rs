@@ -38,8 +38,8 @@
 //! - Empty widget wrappers return `Err(EflError::EmptyWidget(...))` from try_* methods
 //! - String conversion uses `CStringExt::to_cstring()` which returns `Err(EflError::NullByte(...))` for strings with null bytes
 
+pub use crate::Timer;
 pub use crate::error::{CStringExt, EflError, EflResult};
-pub use crate::{ComponentMount, Timer};
 pub use std::sync::mpsc::Sender;
 use {
     efltk_sys::*,
@@ -49,6 +49,7 @@ use {
         marker::PhantomData,
         panic::{AssertUnwindSafe, catch_unwind},
         ptr::NonNull,
+        rc::Rc,
         sync::{OnceLock, mpsc::channel},
     },
 };
@@ -330,9 +331,6 @@ impl From<ScrollPolicy> for Elm_Scroller_Policy {
 ///     }).expect("Failed to run application");
 /// }
 /// ```
-pub fn run(func: impl Fn() -> super::Window) -> EflResult<()> {
-    run_with_guard(|| (func(), ()))
-}
 
 /// Run the EFL event loop while retaining an application guard.
 ///
@@ -358,12 +356,12 @@ pub fn run(func: impl Fn() -> super::Window) -> EflResult<()> {
 /// fn main() {
 ///     run_with_guard(|| {
 ///         let win = Window::new("my-app", "Hello");
-///         let timer = Timer::new(1.0, || true);
+///         let timer = Timer::new(1.0, || false);
 ///         (win, timer)
 ///     }).expect("Failed to run application");
 /// }
 /// ```
-pub fn run_with_guard<T>(func: impl FnOnce() -> (super::Window, T)) -> EflResult<()> {
+pub fn run_with_guard(func: impl Fn() -> (super::Window, super::Timer)) -> EflResult<()> {
     let c_args: Vec<CString> = std::env::args()
         .map(|arg| arg.to_cstring())
         .collect::<EflResult<_>>()?;
@@ -377,10 +375,12 @@ pub fn run_with_guard<T>(func: impl FnOnce() -> (super::Window, T)) -> EflResult
             Elm_Policy_Quit_ELM_POLICY_QUIT_LAST_WINDOW_CLOSED as i32,
         );
     }
-    let (window, guard) = func();
+    let (window, mut timer) = func();
     window.show();
     unsafe { elm_run() };
-    drop(guard);
+    if !timer.is_set() {
+        timer.del();
+    }
     unsafe { elm_shutdown() };
     Ok(())
 }
@@ -440,18 +440,18 @@ pub fn exit() {
 /// fn main() {
 ///     run(|| {
 ///         let win = Window::new("app", "Threading");
-///         
+///
 ///         // Spawn a background thread
 ///         thread::spawn(|| {
 ///             // Do some work...
-///             
+///
 ///             // Then marshal back to main thread
 ///             spawn_main(|| {
 ///                 // This closure runs on the main thread
 ///                 println!("Back on main thread");
 ///             });
 ///         });
-///         
+///
 ///         win
 ///     }).unwrap();
 /// }
@@ -1138,7 +1138,7 @@ pub trait ContainerExt: WidgetExt {
         self.set_content(child, "default");
         child.show();
     }
-    fn inside(&self, mut func: impl FnMut(&Self)) {
+    fn inside(&self, func: impl Fn(&Self)) {
         func(self);
     }
 }
@@ -3250,6 +3250,44 @@ pub trait ComboboxExt: SelectorExt + TextExt {
     }
 }
 
+/// LÖVE-shaped game callbacks. The EFL host below is `love.run`.
+pub trait Game: Default + 'static {
+    fn load(&mut self) {}
+    fn update(&mut self, dt: f64);
+    fn draw(&self, gl: &GlApi, w: i32, h: i32);
+    fn keypressed(&mut self, key: &str);
+    fn mount(prt: &impl ContainerExt) -> super::Timer {
+        let world = Rc::new(RefCell::new(Self::default()));
+        world.borrow_mut().load();
+        let view = super::Glview::new(prt)
+            .with_weight(true, true)
+            .with_key_down({
+                let world = world.clone();
+                move |key| world.borrow_mut().keypressed(key)
+            })
+            .with_render({
+                let world = world.clone();
+                move |gl, w, h| {
+                    world.borrow_mut().update(0.25);
+                    world.borrow().draw(gl, w, h);
+                }
+            });
+        super::Timer::new(0.25, move || {
+            unsafe { elm_glview_changed_set(view.as_raw()) };
+            true
+        })
+    }
+    fn run(title: &str, width: i32, height: i32) -> EflResult<()> {
+        run_with_guard(|| {
+            let win = super::Window::new("Main", title)
+                .with_min_size(width, height)
+                .with_center(true);
+            let timer = Self::mount(&win);
+            (win, timer)
+        })
+    }
+}
+
 /// Trait for component-based UI patterns.
 ///
 /// Provides a component architecture for building reactive UIs with
@@ -3265,37 +3303,35 @@ pub trait ComboboxExt: SelectorExt + TextExt {
 /// Keep the [`ComponentMount`] returned by [`Component::mount`] alive while the
 /// component should continue processing events. Drop it before deleting its
 /// parent widget; [`Component::run`] handles this before EFL shuts down.
-pub trait Component: Default + 'static {
+pub trait Component: Sized + 'static {
     type Event: 'static;
     type State: Default + 'static;
+    fn new(parent: &impl ContainerExt, sender: Sender<Self::Event>) -> Self;
     fn handle(msg: Self::Event, model: &mut Self::State, sender: Sender<Self::Event>) -> bool;
     fn update(&self, model: &Self::State);
-    fn view(&mut self, parent: &impl ContainerExt, sender: Sender<Self::Event>);
-    fn mount(prt: &impl ContainerExt) -> ComponentMount {
+    fn mount(prt: &impl ContainerExt) -> super::Timer {
         let (sender, receiver) = channel::<Self::Event>();
-        let mut page = Self::default();
         let mut model = Self::State::default();
-        page.view(prt, sender.clone());
-        page.update(&model);
-        let timer = super::Timer::new(0.04, move || {
+        let view = Self::new(prt, sender.clone());
+        view.update(&model);
+        super::Timer::new(0.16, move || {
             let mut update = false;
             while let Ok(msg) = receiver.try_recv() {
                 update = Self::handle(msg, &mut model, sender.clone()) || update;
             }
             if update {
-                page.update(&model);
+                view.update(&model);
             }
             true
-        });
-        ComponentMount { timer }
+        })
     }
     fn run(title: &str, width: i32, height: i32) -> EflResult<()> {
         run_with_guard(move || {
             let win = super::Window::new("Main", title)
                 .with_min_size(width, height)
                 .with_center(true);
-            let mount = Self::mount(&win);
-            (win, mount)
+            let timer = Self::mount(&win);
+            (win, timer)
         })
     }
 }

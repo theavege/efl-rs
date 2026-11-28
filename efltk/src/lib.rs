@@ -16,11 +16,7 @@ use {
 macro_rules! impl_widget {
     ($name:ident) => {
         /// EFL object wrapper. Not `Send`/`Sync`: the widget lives on the EFL main thread.
-        #[derive(Default)]
-        pub struct $name(
-            Option<std::ptr::NonNull<Evas_Object>>,
-            PhantomData<*const ()>,
-        );
+        pub struct $name(Option<std::ptr::NonNull<Evas_Object>>);
 
         unsafe impl WidgetExt for $name {
             fn as_raw(&self) -> *mut Evas_Object {
@@ -30,7 +26,7 @@ macro_rules! impl_widget {
             }
 
             unsafe fn from_raw(obj: *mut Evas_Object) -> Self {
-                Self(std::ptr::NonNull::new(obj), PhantomData)
+                Self(std::ptr::NonNull::new(obj))
             }
 
             fn is_set(&self) -> bool {
@@ -40,7 +36,6 @@ macro_rules! impl_widget {
     };
 }
 
-#[derive(Default)]
 pub struct Timer(Option<NonNull<Ecore_Timer>>, PhantomData<*const ()>);
 
 impl Timer {
@@ -51,31 +46,6 @@ impl Timer {
     /// EFL main thread. It must remain live while this wrapper is used.
     pub unsafe fn from_raw(obj: *mut Ecore_Timer) -> Self {
         Self(NonNull::new(obj), PhantomData)
-    }
-}
-
-/// Keeps a mounted [`Component`](prelude::Component) alive until it is stopped
-/// or this handle is dropped.
-#[must_use = "keep the mount handle alive while the component should remain active"]
-pub struct ComponentMount {
-    timer: Timer,
-}
-
-impl ComponentMount {
-    /// Returns whether the component's update timer is still active.
-    pub fn is_active(&self) -> bool {
-        self.timer.is_set()
-    }
-
-    /// Stops the component's update timer and releases its callback state.
-    pub fn stop(&mut self) {
-        self.timer.del();
-    }
-}
-
-impl Drop for ComponentMount {
-    fn drop(&mut self) {
-        self.stop();
     }
 }
 
@@ -362,7 +332,6 @@ impl SelectorExt for List {
 }
 impl ListExt for List {}
 
-#[derive(Default)]
 pub struct Naviframe {
     obj: Option<NonNull<Evas_Object>>,
     lst: Rc<RefCell<Vec<WidgetItem>>>,
@@ -433,7 +402,7 @@ impl OrientExt for Panes {
 }
 impl PanesExt for Panes {}
 
-#[derive(Default, Clone)]
+#[derive(Clone)]
 pub struct Popup(Option<NonNull<Evas_Object>>, PhantomData<*const ()>);
 
 unsafe impl WidgetExt for Popup {
