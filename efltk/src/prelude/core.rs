@@ -328,20 +328,27 @@ pub unsafe trait WidgetExt: Sized + 'static {
     /// `obj` must be null or a live `Evas_Object` returned by EFL on the current
     /// EFL main thread. It must remain live while this wrapper is used.
     unsafe fn from_raw(obj: *mut Evas_Object) -> Self;
-    /// Returns `true` when this wrapper holds a live EFL object.
+    /// Returns `true` while this wrapper refers to a live EFL object.
     fn is_set(&self) -> bool;
     fn show(&self) {
         unsafe {
             evas_object_show(self.as_raw());
         };
     }
+    /// Deletes the native object and invalidates all wrappers to it.
+    ///
+    /// Deleting a parent also invalidates wrappers to its child objects.
+    /// Subsequent use of a deleted wrapper through methods that require an
+    /// object will panic or return an empty-widget error.
     fn del(&self) {
         if !self.is_set() {
             return;
         }
+        let obj = self.as_raw();
         unsafe {
-            evas_object_del(self.as_raw());
+            evas_object_del(obj);
         };
+        invalidate_widget(obj);
     }
     fn parent<T: WidgetExt>(&self) -> T {
         widget_from_efl(unsafe { efl_parent_get(self.as_raw()) })

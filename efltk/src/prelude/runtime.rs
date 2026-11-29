@@ -54,6 +54,49 @@ pub fn run(func: impl Fn() -> crate::Window) -> EflResult<()> {
     run_with_guard(|| (func(), crate::Timer::default()))
 }
 
+#[cfg(test)]
+mod liveness_tests {
+    use super::*;
+
+    #[test]
+    fn widget_invalidation_marks_all_handles_dead() {
+        let obj = 1usize as *mut Evas_Object;
+        let first = Rc::new(Cell::new(true));
+        let alias = Rc::clone(&first);
+        OBJECT_LIVENESS.with(|registry| {
+            registry
+                .borrow_mut()
+                .insert(obj as usize, Rc::downgrade(&first));
+        });
+
+        invalidate_widget(obj);
+
+        assert!(!first.get());
+        assert!(!alias.get());
+    }
+
+    #[test]
+    fn item_invalidation_marks_all_handles_dead() {
+        let item_ptr = 2usize as *mut Evas_Object;
+        let alive = Rc::new(Cell::new(true));
+        let item = crate::WidgetItem(NonNull::new(item_ptr), PhantomData, Rc::clone(&alive));
+        ITEM_LIVENESS.with(|registry| {
+            registry.borrow_mut().insert(
+                item_ptr as usize,
+                ItemLiveness {
+                    alive: Rc::downgrade(&alive),
+                    callback_installed: true,
+                },
+            );
+        });
+
+        invalidate_item(item_ptr);
+
+        assert!(!item.is_set());
+        assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| item.as_raw())).is_err());
+    }
+}
+
 /// Run the EFL event loop while retaining an application guard.
 ///
 /// This is the underlying implementation of [`run()`]. The guard is dropped after
@@ -553,6 +596,7 @@ impl crate::WidgetItem {
     fn from_efl(obj: *mut Evas_Object) -> Self {
         Self(NonNull::new(obj), PhantomData, item_liveness(obj))
     }
+    /// Returns `true` while this handle refers to a live item.
     pub fn is_set(&self) -> bool {
         self.0.is_some() && self.2.get()
     }
@@ -566,9 +610,13 @@ impl crate::WidgetItem {
             }
         }
     }
+    /// Deletes the native item and invalidates all tracked handles to it.
     pub fn del(&self) {
         if self.is_set() {
-            unsafe { elm_object_item_del(self.as_raw()) };
+            let item = self.as_raw();
+            unsafe { elm_object_item_del(item) };
+            self.2.set(false);
+            invalidate_item(item);
         }
     }
 }
@@ -616,6 +664,21 @@ pub(crate) fn widget_liveness(obj: *mut Evas_Object) -> Option<Rc<Cell<bool>>> {
         }
         Some(alive)
     })
+}
+
+pub(crate) fn invalidate_widget(obj: *mut Evas_Object) {
+    if obj.is_null() {
+        return;
+    }
+
+    if let Some(alive) = OBJECT_LIVENESS.with(|registry| {
+        registry
+            .borrow_mut()
+            .remove(&(obj as usize))
+            .and_then(|alive| alive.upgrade())
+    }) {
+        alive.set(false);
+    }
 }
 
 fn item_liveness(obj: *mut Evas_Object) -> Rc<Cell<bool>> {

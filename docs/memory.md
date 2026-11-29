@@ -2,11 +2,16 @@
 
 `efltk` widget values are lightweight handles around EFL-owned objects; the Rust
 wrapper does not own the native widget allocation. `del()` deletes the native
-object. EFL containers own their child objects, so deleting a parent also
-invalidates handles to its children. The Rust type system does not tie a child
-handle's lifetime to its parent; after deletion, `is_set()` returns `false`.
+object and invalidates every wrapper to it. EFL containers own their child
+objects, so deleting a parent also invalidates handles to its children. The
+Rust type system does not tie a child handle's lifetime to its parent; after
+deletion, `is_set()` returns `false`.
 
-Use `is_set()` to detect an empty or deleted wrapper before using it.
+Safe widget constructors track native deletion, and methods that require an
+object reject invalidated handles (by returning an empty-widget error or
+panicking, depending on the method). `WidgetItem::del()` also invalidates its
+handle and all tracked aliases. Use `is_set()` when deciding whether to access
+a handle.
 
 ## Callback ownership
 
