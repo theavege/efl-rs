@@ -1,0 +1,65 @@
+use efltk_sys::{Ecore_Timer, Evas_Object};
+use std::{cell::Cell, marker::PhantomData, ptr::NonNull, rc::Rc};
+
+pub(crate) struct TimerState {
+    pub(crate) timer: Cell<Option<NonNull<Ecore_Timer>>>,
+    pub(crate) running: Cell<bool>,
+    pub(crate) cancelled: Cell<bool>,
+}
+
+impl Default for TimerState {
+    fn default() -> Self {
+        Self {
+            timer: Cell::new(None),
+            running: Cell::new(false),
+            cancelled: Cell::new(false),
+        }
+    }
+}
+
+pub struct Timer {
+    pub(crate) state: Rc<TimerState>,
+    pub(crate) owns_callback: bool,
+    pub(crate) _not_send: PhantomData<*const ()>,
+}
+
+impl Timer {
+    /// Takes ownership of a raw EFL timer handle.
+    ///
+    /// # Safety
+    /// `obj` must be null or a live timer pointer returned by EFL on the current
+    /// EFL main thread. It must not be used by another owner while wrapped.
+    pub unsafe fn from_raw(obj: *mut Ecore_Timer) -> Self {
+        Self {
+            state: Rc::new(TimerState {
+                timer: Cell::new(NonNull::new(obj)),
+                ..TimerState::default()
+            }),
+            owns_callback: false,
+            _not_send: PhantomData,
+        }
+    }
+}
+
+impl Default for Timer {
+    fn default() -> Self {
+        Self {
+            state: Rc::new(TimerState::default()),
+            owns_callback: false,
+            _not_send: PhantomData,
+        }
+    }
+}
+
+impl Drop for Timer {
+    fn drop(&mut self) {
+        self.del();
+    }
+}
+
+#[derive(Default)]
+pub struct WidgetItem(
+    pub(crate) Option<NonNull<Evas_Object>>,
+    pub(crate) PhantomData<*const ()>,
+    pub(crate) Rc<Cell<bool>>,
+);

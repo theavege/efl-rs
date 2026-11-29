@@ -192,8 +192,8 @@ an `extern "C"` callback boundary; current callback trampolines use
 - `Timer::del()` stops the native timer and releases its callback. Timer
   creation failure must also release the callback allocation.
 - `Component::mount` creates the component view and polls its event channel on
-  the EFL loop. It returns a `ComponentMount`; callers must retain that handle
-  for the component's active lifetime and stop it before deleting its parent.
+  the EFL loop. It returns a `Timer`; callers must retain it for the component's
+  active lifetime and stop it before deleting its parent.
   `Component::run` owns its top-level mount through shutdown.
 
 Current gap: `run` returns `EflResult<()>`, but the implementation does not
@@ -270,7 +270,7 @@ The 0.1.0 release is ready when all of the following are true:
 
 1. Resolve handle invalidation and `spawn_main` thread-safety first; these
    define what the safe API can promise.
-2. Align `run`, `Timer`, `ComponentMount`, and callback error behavior with those
+2. Align `run`, `Timer`, and callback error behavior with those
    ownership and threading contracts.
 3. Complete fallible API coverage and document legacy convenience behavior.
 4. Keep the platform/feature CI matrix and runtime tests truthful and reliable.

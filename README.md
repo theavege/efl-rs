@@ -39,15 +39,15 @@ reports the detected version and warns when it is below 1.25.
 | Platform | CI coverage | Native EFL setup |
 | --- | --- | --- |
 | Ubuntu Linux | Build, tests, docs, examples, and Xvfb smoke tests | `libefl-all-dev` |
-| macOS | Build, tests, docs, and examples | Homebrew `efl` |
-| Windows | Build and tests through MSYS2 `clang64` | MSYS2 `efl` package |
+| macOS | Not currently in the CI matrix | Homebrew `efl` |
+| Windows | Not currently in the CI matrix | MSYS2 `efl` package |
 
 The table describes automated coverage, not a guarantee that every EFL backend
 or optional widget feature is available on every distribution.
 
 ```toml
 [dependencies]
-efltk = "0.0.8"
+efltk = "0.0.9"
 ```
 
 ## First window
@@ -76,22 +76,18 @@ fn main() {
 }
 ```
 
-Run the same example from the repository with:
-
-```sh
-cargo run -p efltk --example first_window
-```
-
 ## Examples
 
 ```sh
-cargo run -p efltk --example first_window
-cargo run -p efltk --example simple
+cargo run -p efltk --example calculator
+cargo run -p efltk --example selectors
+cargo run -p efltk --example 7guis-counter
+cargo run -p efltk --example 7guis-converter
 cargo run -p efltk --example snake
-cargo run -p efltk --example floppy_bird
 ```
 
-`snake` and `floppy_bird` are LÖVE-style loops (`load` / `update` / `draw` / `keypressed`, plus click-to-flap on Floppy Bird) drawn with `GLView`.
+`snake` is a small game loop (`load` / `update` / `draw` / `keypressed`) drawn
+with `GLView`.
 
 ## Work in process
 

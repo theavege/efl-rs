@@ -1,0 +1,665 @@
+use super::*;
+
+/// Start the EFL main loop with a window.
+///
+/// Initializes EFL, creates the window from `func`, then runs until the last
+/// window closes. Used by [`Component::run`] and standalone examples such as
+/// `examples/snake.rs`.
+///
+/// # Panics
+///
+/// Run the EFL main loop with a window creator function.
+///
+/// This initializes EFL, creates a window using the provided function, shows it,
+/// runs the event loop, and shuts down EFL when the loop exits.
+///
+/// # Behavior
+///
+/// - Initializes EFL with command-line arguments
+/// - Sets quit policy to exit when the last window is closed
+/// - Shows the created window
+/// - Runs the EFL main loop (`elm_run`)
+/// - Shuts down EFL when the loop exits
+///
+/// # Re-entrancy
+///
+/// Calling `run` multiple times in succession is supported - each call will
+/// initialize, run, and shut down EFL. However, calling `run` from within an
+/// already-running event loop (e.g., from a callback) will deadlock.
+///
+/// # Exit from Callback
+///
+/// To exit the event loop from a callback, use [`exit()`] or [`Window::del()`].
+/// The loop will terminate cleanly and `run` will return.
+///
+/// # Errors
+///
+/// Returns an error if command-line arguments contain null bytes.
+///
+/// # Example
+///
+/// ```no_run
+/// use efltk::prelude::*;
+/// use efltk::{Window, Label};
+///
+/// fn main() {
+///     run(|| {
+///         let win = Window::new("my-app", "Hello");
+///         Label::new(&win).with_text("Hello, World!");
+///         win
+///     }).expect("Failed to run application");
+/// }
+/// ```
+pub fn run(func: impl Fn() -> crate::Window) -> EflResult<()> {
+    run_with_guard(|| (func(), crate::Timer::default()))
+}
+
+/// Run the EFL event loop while retaining an application guard.
+///
+/// This is the underlying implementation of [`run()`]. The guard is dropped after
+/// the event loop exits and before EFL shuts down. This is useful for
+/// component timers, which must stop before `elm_shutdown`.
+///
+/// # Behavior
+///
+/// Same as [`run()`], but accepts a function that returns both a window and a guard.
+/// The guard is dropped after the event loop exits, allowing cleanup before shutdown.
+///
+/// # Errors
+///
+/// Returns an error if command-line arguments contain null bytes.
+///
+/// # Example
+///
+/// ```no_run
+/// use efltk::prelude::*;
+/// use efltk::Window;
+///
+/// fn main() {
+///     run_with_guard(|| {
+///         let win = Window::new("my-app", "Hello");
+///         let timer = Timer::new(1.0, || false);
+///         (win, timer)
+///     }).expect("Failed to run application");
+/// }
+/// ```
+pub fn run_with_guard(func: impl Fn() -> (crate::Window, crate::Timer)) -> EflResult<()> {
+    let c_args: Vec<CString> = std::env::args()
+        .map(|arg| arg.to_cstring())
+        .collect::<EflResult<_>>()?;
+
+    let c_args_ptr: Vec<*const i8> = c_args.iter().map(|arg| arg.as_ptr()).collect();
+
+    unsafe {
+        elm_init(c_args_ptr.len() as i32, c_args_ptr.as_ptr() as *mut *mut i8);
+        elm_policy_set(
+            Elm_Policy_ELM_POLICY_QUIT,
+            Elm_Policy_Quit_ELM_POLICY_QUIT_LAST_WINDOW_CLOSED as i32,
+        );
+    }
+    let (window, mut timer) = func();
+    window.show();
+    unsafe { elm_run() };
+    timer.del();
+    if window.is_set() {
+        window.del();
+    }
+    unsafe { elm_shutdown() };
+    Ok(())
+}
+
+/// Exit the EFL main loop.
+///
+/// This function terminates the EFL main loop by calling `efl_exit(0)`.
+/// The event loop will unwind and [`run()`] or [`run_with_guard()`] will return.
+///
+/// # Usage
+///
+/// Call this from a widget callback to exit the application:
+///
+/// ```no_run
+/// use efltk::prelude::*;
+/// use efltk::{Window, Button};
+///
+/// fn main() {
+///     run(|| {
+///         let win = Window::new("my-app", "Exit Example");
+///         Button::new(&win)
+///             .with_text("Exit")
+///             .with_callback(|_| exit());
+///         win
+///     }).unwrap();
+/// }
+/// ```
+///
+/// # Safety
+///
+/// This function is safe to call from any context, including widget callbacks.
+/// It will not cause memory leaks or undefined behavior.
+pub fn exit() {
+    unsafe {
+        efl_exit(0);
+    };
+}
+
+/// Spawn a function on the EFL main loop thread.
+///
+/// This is the sanctioned way to marshal work from background threads back to
+/// the main thread where EFL objects live. The function will be executed asynchronously
+/// on the main thread via a timer with zero timeout.
+///
+/// # Threading Model
+///
+/// EFL objects are **not thread-safe** and must only be accessed from the main loop thread.
+/// This function allows you to safely schedule work on the main thread from any thread.
+///
+/// # Usage
+///
+/// ```no_run
+/// use efltk::prelude::*;
+/// use efltk::Window;
+/// use std::thread;
+///
+/// fn main() {
+///     run(|| {
+///         let win = Window::new("app", "Threading");
+///
+///         // Spawn a background thread
+///         thread::spawn(|| {
+///             // Do some work...
+///
+///             // Then marshal back to main thread
+///             spawn_main(|| {
+///                 // This closure runs on the main thread
+///                 println!("Back on main thread");
+///             });
+///         });
+///
+///         win
+///     }).unwrap();
+/// }
+/// ```
+///
+/// # Implementation
+///
+/// This function creates a oneshot timer that executes the closure immediately on the
+/// main thread. The timer is freed automatically after execution.
+pub fn spawn_main<F: FnOnce() + 'static>(func: F) {
+    let mut func = Some(func);
+    Timer::new(0.0, move || {
+        if let Some(func) = func.take() {
+            func();
+        }
+        false
+    });
+}
+
+impl crate::Timer {
+    pub fn new<F: FnMut() -> bool + 'static>(timeout: f64, func: F) -> Self {
+        let state = Rc::new(crate::TimerState::default());
+        let callback = Box::new(EcoreTimerCallback {
+            func: Box::new(func),
+            state: Rc::clone(&state),
+        });
+        let raw_ptr = Box::into_raw(callback);
+        let timer =
+            unsafe { ecore_timer_add(timeout, Some(ecore_task_cb), raw_ptr.cast::<c_void>()) };
+        if timer.is_null() {
+            // SAFETY: EFL rejected timer creation, so it will never own this callback data.
+            unsafe { drop(Box::from_raw(raw_ptr)) };
+        } else {
+            state.timer.set(NonNull::new(timer));
+        }
+        crate::Timer {
+            state,
+            owns_callback: !timer.is_null(),
+            _not_send: PhantomData,
+        }
+    }
+    pub fn as_ptr(&self) -> *mut Ecore_Timer {
+        self.state.timer.get().expect("Empty Ecore_Timer!").as_ptr()
+    }
+    pub fn is_set(&self) -> bool {
+        self.state.timer.get().is_some()
+    }
+    /// Stop the timer and free its callback.
+    ///
+    /// No-op on an empty wrapper. If the timer already fired its last tick
+    /// (`FnMut` returned `false`), the callback was freed then.
+    pub fn del(&mut self) {
+        let Some(timer) = self.state.timer.take() else {
+            return;
+        };
+        if self.state.running.get() {
+            self.state.cancelled.set(true);
+            return;
+        }
+        unsafe {
+            let data = ecore_timer_del(timer.as_ptr());
+            if self.owns_callback {
+                drop_timer_callback(data);
+            }
+        }
+    }
+}
+
+type EcoreCb = dyn FnMut() -> bool;
+
+pub(crate) struct EcoreTimerCallback {
+    pub(crate) func: Box<EcoreCb>,
+    pub(crate) state: Rc<crate::TimerState>,
+}
+
+pub(crate) unsafe fn drop_timer_callback(data: *mut c_void) {
+    if !data.is_null() {
+        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+            drop(Box::from_raw(data as *mut EcoreTimerCallback));
+        }));
+    }
+}
+
+pub(crate) struct Callback<T>(Box<dyn FnMut(T)>);
+
+pub(crate) fn box_callback<T: WidgetExt + 'static, F: FnMut(T) + 'static>(
+    func: F,
+) -> *mut Callback<T> {
+    Box::into_raw(Box::new(Callback(Box::new(func))))
+}
+
+pub(crate) unsafe fn drop_boxed_callback<T>(data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        drop(Box::from_raw(data as *mut Callback<T>));
+    }));
+}
+
+pub(crate) unsafe extern "C" fn smart_cb<T: WidgetExt>(
+    data: *mut c_void,
+    object: *mut Evas_Object,
+    _event_info: *mut c_void,
+) {
+    if data.is_null() || object.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let callback = &mut *(data as *mut Callback<T>);
+        (callback.0)(widget_from_efl::<T>(object));
+    }));
+}
+
+unsafe extern "C" fn drop_smart_cb<T>(
+    data: *mut c_void,
+    _object: *mut Evas_Object,
+    _event_info: *mut c_void,
+) {
+    unsafe { drop_boxed_callback::<T>(data) }
+}
+
+unsafe extern "C" fn drop_smart_cb_on_del<T>(
+    data: *mut c_void,
+    _e: *mut Evas,
+    _object: *mut Evas_Object,
+    _event_info: *mut c_void,
+) {
+    unsafe { drop_boxed_callback::<T>(data) }
+}
+
+pub(crate) fn install_widget_callback<T: WidgetExt + 'static, F: FnMut(T) + 'static>(
+    obj: *mut Evas_Object,
+    sign: Signal,
+    func: F,
+) {
+    if obj.is_null() {
+        return;
+    }
+    let raw_ptr = box_callback(func);
+    let event = sign.as_ref().expect_cstring("set_callback");
+    unsafe {
+        evas_object_smart_callback_add(
+            obj,
+            event.as_ptr(),
+            Some(smart_cb::<T>),
+            raw_ptr as *mut c_void,
+        );
+        evas_object_event_callback_add(
+            obj,
+            Evas_Callback_Type_EVAS_CALLBACK_DEL,
+            Some(drop_smart_cb_on_del::<T>),
+            raw_ptr as *mut c_void,
+        );
+    }
+}
+
+pub(crate) fn attach_item_del_cb<T>(item: *mut Evas_Object, data: *mut Callback<T>) {
+    if item.is_null() {
+        unsafe { drop_boxed_callback::<T>(data as *mut c_void) };
+        return;
+    }
+    unsafe { elm_object_item_del_cb_set(item, Some(item_del_cb::<T>)) };
+}
+
+unsafe extern "C" fn item_del_cb<T>(
+    data: *mut c_void,
+    widget: *mut Evas_Object,
+    event_info: *mut c_void,
+) {
+    invalidate_item(event_info.cast::<Evas_Object>());
+    unsafe { drop_smart_cb::<T>(data, widget, event_info) };
+}
+
+unsafe extern "C" fn item_liveness_deleted(
+    _data: *mut c_void,
+    _widget: *mut Evas_Object,
+    event_info: *mut c_void,
+) {
+    invalidate_item(event_info.cast::<Evas_Object>());
+}
+
+fn invalidate_item(item: *mut Evas_Object) {
+    if let Some(alive) = ITEM_LIVENESS.with(|registry| {
+        registry
+            .borrow_mut()
+            .remove(&(item as usize))
+            .and_then(|item| item.alive.upgrade())
+    }) {
+        alive.set(false);
+    }
+}
+
+pub(crate) fn eina_list_len(mut list: *const Eina_List) -> u32 {
+    let mut count = 0;
+    while !list.is_null() {
+        count += 1;
+        list = unsafe { (*list).next };
+    }
+    count
+}
+
+unsafe extern "C" fn genlist_text_get(
+    data: *mut c_void,
+    _obj: *mut Evas_Object,
+    _part: *const c_char,
+) -> *mut c_char {
+    if data.is_null() {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let bytes = unsafe { CStr::from_ptr(data as *const c_char) }.to_bytes();
+        CString::new(bytes)
+            .map(CString::into_raw)
+            .unwrap_or(std::ptr::null_mut())
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+unsafe extern "C" fn genlist_label_del(data: *mut c_void, _obj: *mut Evas_Object) {
+    if data.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        drop(CString::from_raw(data as *mut c_char));
+    }));
+}
+
+pub(crate) fn genlist_label_class() -> *mut Elm_Genlist_Item_Class {
+    let itc = unsafe { elm_genlist_item_class_new() };
+    if !itc.is_null() {
+        unsafe {
+            (*itc).item_style = c"default".as_ptr();
+            (*itc).func.text_get = Some(genlist_text_get);
+            (*itc).func.del = Some(genlist_label_del);
+        }
+    }
+    itc
+}
+
+pub(crate) fn gengrid_label_class() -> *mut Elm_Gengrid_Item_Class {
+    let itc = unsafe { elm_gengrid_item_class_new() };
+    if !itc.is_null() {
+        unsafe {
+            (*itc).item_style = c"default".as_ptr();
+            (*itc).func.text_get = Some(genlist_text_get);
+            (*itc).func.del = Some(genlist_label_del);
+        }
+    }
+    itc
+}
+
+unsafe extern "C" fn slideshow_item_get(
+    data: *mut c_void,
+    obj: *mut Evas_Object,
+) -> *mut Evas_Object {
+    if data.is_null() || obj.is_null() {
+        return std::ptr::null_mut();
+    }
+    catch_unwind(AssertUnwindSafe(|| {
+        let img = unsafe { elm_image_add(obj) };
+        if img.is_null() {
+            return std::ptr::null_mut();
+        }
+        unsafe { elm_image_file_set(img, data as *const c_char, std::ptr::null()) };
+        img
+    }))
+    .unwrap_or(std::ptr::null_mut())
+}
+
+pub(crate) fn slideshow_image_class() -> *const Elm_Slideshow_Item_Class {
+    static ITC: OnceLock<Elm_Slideshow_Item_Class> = OnceLock::new();
+    ITC.get_or_init(|| Elm_Slideshow_Item_Class {
+        func: Elm_Slideshow_Item_Class_Func {
+            get: Some(slideshow_item_get),
+            del: Some(genlist_label_del),
+        },
+    })
+}
+
+pub(crate) unsafe extern "C" fn ecore_task_cb(data: *mut c_void) -> Eina_Bool {
+    if data.is_null() {
+        return false as Eina_Bool;
+    }
+    let callback = unsafe { &mut *(data as *mut EcoreTimerCallback) };
+    callback.state.running.set(true);
+    let keep = catch_unwind(AssertUnwindSafe(|| (callback.func)())).unwrap_or(false);
+    callback.state.running.set(false);
+    if !keep || callback.state.cancelled.replace(false) {
+        callback.state.timer.set(None);
+        unsafe { drop_timer_callback(data) };
+        return false as Eina_Bool;
+    }
+    keep as Eina_Bool
+}
+
+#[cfg(test)]
+mod timer_callback_tests {
+    use super::*;
+    use std::cell::RefCell;
+
+    struct DropProbe(Rc<Cell<bool>>);
+
+    impl Drop for DropProbe {
+        fn drop(&mut self) {
+            self.0.set(true);
+        }
+    }
+
+    #[test]
+    fn one_shot_timer_clears_state_and_drops_callback() {
+        let state = Rc::new(crate::TimerState::default());
+        state.timer.set(NonNull::new(1usize as *mut Ecore_Timer));
+        let dropped = Rc::new(Cell::new(false));
+        let probe = DropProbe(Rc::clone(&dropped));
+        let callback = Box::new(EcoreTimerCallback {
+            func: Box::new(move || {
+                let _ = &probe;
+                false
+            }),
+            state: Rc::clone(&state),
+        });
+        let data = Box::into_raw(callback).cast::<c_void>();
+
+        assert_eq!(unsafe { ecore_task_cb(data) }, false as Eina_Bool);
+        assert!(state.timer.get().is_none());
+        assert!(dropped.get());
+    }
+
+    #[test]
+    fn deletion_during_callback_defers_callback_drop_until_return() {
+        let state = Rc::new(crate::TimerState::default());
+        state.timer.set(NonNull::new(1usize as *mut Ecore_Timer));
+        let timer = Rc::new(RefCell::new(Some(crate::Timer {
+            state: Rc::clone(&state),
+            owns_callback: true,
+            _not_send: PhantomData,
+        })));
+        let dropped = Rc::new(Cell::new(false));
+        let probe = DropProbe(Rc::clone(&dropped));
+        let drop_state = Rc::clone(&dropped);
+        let callback = Box::new(EcoreTimerCallback {
+            func: Box::new(move || {
+                let _ = &probe;
+                timer.borrow_mut().take().unwrap().del();
+                assert!(!drop_state.get());
+                true
+            }),
+            state: Rc::clone(&state),
+        });
+        let data = Box::into_raw(callback).cast::<c_void>();
+
+        assert_eq!(unsafe { ecore_task_cb(data) }, false as Eina_Bool);
+        assert!(state.timer.get().is_none());
+        assert!(dropped.get());
+    }
+}
+
+impl crate::WidgetItem {
+    pub fn as_raw(&self) -> *mut Evas_Object {
+        assert!(self.is_set(), "Empty Evas_Object!");
+        self.0.expect("Empty Evas_Object!").as_ptr()
+    }
+    /// Wraps a raw EFL item pointer.
+    ///
+    /// # Safety
+    /// `obj` must be null or a live item pointer returned by EFL on the current
+    /// EFL main thread. It must remain live while this wrapper is used.
+    pub unsafe fn from_raw(obj: *mut Evas_Object) -> Self {
+        Self(
+            NonNull::new(obj),
+            PhantomData,
+            Rc::new(Cell::new(!obj.is_null())),
+        )
+    }
+    fn from_efl(obj: *mut Evas_Object) -> Self {
+        Self(NonNull::new(obj), PhantomData, item_liveness(obj))
+    }
+    pub fn is_set(&self) -> bool {
+        self.0.is_some() && self.2.get()
+    }
+    pub fn text(&self) -> String {
+        unsafe {
+            let ptr = elm_object_item_part_text_get(self.as_raw(), std::ptr::null());
+            if !ptr.is_null() {
+                CStr::from_ptr(ptr).to_string_lossy().into_owned()
+            } else {
+                String::new()
+            }
+        }
+    }
+    pub fn del(&self) {
+        if self.is_set() {
+            unsafe { elm_object_item_del(self.as_raw()) };
+        }
+    }
+}
+
+/// Wraps a pointer just returned by an EFL API. Internal callers must only pass
+/// null or a live pointer owned by the current EFL main loop.
+pub(crate) fn widget_item_from_efl(obj: *mut Evas_Object) -> crate::WidgetItem {
+    crate::WidgetItem::from_efl(obj)
+}
+
+thread_local! {
+    static OBJECT_LIVENESS: RefCell<HashMap<usize, Weak<Cell<bool>>>> =
+        RefCell::new(HashMap::new());
+    static ITEM_LIVENESS: RefCell<HashMap<usize, ItemLiveness>> =
+        RefCell::new(HashMap::new());
+}
+
+struct ItemLiveness {
+    alive: Weak<Cell<bool>>,
+    callback_installed: bool,
+}
+
+pub(crate) fn widget_liveness(obj: *mut Evas_Object) -> Option<Rc<Cell<bool>>> {
+    if obj.is_null() {
+        return None;
+    }
+
+    OBJECT_LIVENESS.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let key = obj as usize;
+        if let Some(alive) = registry.get(&key).and_then(Weak::upgrade) {
+            return Some(alive);
+        }
+
+        let alive = Rc::new(Cell::new(true));
+        registry.insert(key, Rc::downgrade(&alive));
+        let callback_data = Box::into_raw(Box::new(Rc::clone(&alive))).cast::<c_void>();
+        unsafe {
+            evas_object_event_callback_add(
+                obj,
+                Evas_Callback_Type_EVAS_CALLBACK_DEL,
+                Some(widget_deleted),
+                callback_data,
+            );
+        }
+        Some(alive)
+    })
+}
+
+fn item_liveness(obj: *mut Evas_Object) -> Rc<Cell<bool>> {
+    if obj.is_null() {
+        return Rc::new(Cell::new(false));
+    }
+    let (alive, install_callback) = ITEM_LIVENESS.with(|registry| {
+        let mut registry = registry.borrow_mut();
+        let key = obj as usize;
+        let item = registry.entry(key).or_insert_with(|| ItemLiveness {
+            alive: Weak::new(),
+            callback_installed: false,
+        });
+        let alive = item
+            .alive
+            .upgrade()
+            .unwrap_or_else(|| Rc::new(Cell::new(true)));
+        item.alive = Rc::downgrade(&alive);
+        let install_callback = !item.callback_installed;
+        item.callback_installed = true;
+        (alive, install_callback)
+    });
+    if install_callback {
+        unsafe {
+            elm_object_item_del_cb_set(obj, Some(item_liveness_deleted));
+        }
+    }
+    alive
+}
+
+unsafe extern "C" fn widget_deleted(
+    data: *mut c_void,
+    _evas: *mut Evas,
+    object: *mut Evas_Object,
+    _event_info: *mut c_void,
+) {
+    if data.is_null() {
+        return;
+    }
+    let alive = unsafe { Box::from_raw(data as *mut Rc<Cell<bool>>) };
+    alive.set(false);
+    let _ = catch_unwind(AssertUnwindSafe(|| {
+        OBJECT_LIVENESS.with(|registry| {
+            registry.borrow_mut().remove(&(object as usize));
+        });
+    }));
+}

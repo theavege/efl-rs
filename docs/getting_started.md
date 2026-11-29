@@ -8,7 +8,7 @@ the platform-specific installation commands are in [CONTRIBUTING.md](../CONTRIBU
 
 ```toml
 [dependencies]
-efltk = "0.0.8"
+efltk = "0.0.9"
 ```
 
 The crate currently targets Rust 1.85 or newer. The first release compatibility
@@ -34,9 +34,9 @@ fn main() -> EflResult<()> {
 }
 ```
 
-Run the repository example with `cargo run -p efltk --example first_window`.
-The example needs a graphical display. `cargo test -p efltk --lib` only runs
-library tests and does not open a window.
+Run an included application example, such as
+`cargo run -p efltk --example calculator`. Examples need a graphical display.
+`cargo test -p efltk --lib` only runs library tests and does not open a window.
 
 ## Handle errors
 

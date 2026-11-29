@@ -4,20 +4,17 @@
 wrapper does not own the native widget allocation. `del()` deletes the native
 object. EFL containers own their child objects, so deleting a parent also
 invalidates handles to its children. The Rust type system does not tie a child
-handle's lifetime to its parent. Do not use a child after its parent is deleted.
+handle's lifetime to its parent; after deletion, `is_set()` returns `false`.
 
-Use `is_set()` to detect an empty wrapper, such as a `Default`-constructed
-widget. An empty handle is different from a live widget that has been deleted;
-callers must respect the native parent/child lifetime.
+Use `is_set()` to detect an empty or deleted wrapper before using it.
 
 ## Callback ownership
 
 Closures installed as widget callbacks are owned by the native object and freed
-when it is deleted. Timer callbacks are owned by the `Timer`; `del()` stops the
-timer and releases its closure. If a timer callback returns `false`, the closure
-is released when the timer stops. Keep component mounts alive while their
-callbacks should continue running; dropping a `ComponentMount` stops its update
-timer.
+when it is deleted. A `Timer` owns its callback; `del()` or dropping the timer
+stops it and releases the closure. If a timer callback returns `false`, its
+closure is released when the timer stops. `Component::mount` returns a `Timer`;
+keep it alive while the component should process events.
 
 `WidgetItem` values are handles into their parent widget's item collection. The
 parent owns the underlying item; removing the item or deleting the parent

@@ -63,12 +63,18 @@ jobs:
         if: runner.os == 'Linux'
         shell: bash
         run: |
-          exit 0
           xvfb-run -a -s "-screen 0 1280x1024x24 +extension GLX +render -noreset" bash -euo pipefail -c '
-            for example in first_window simple snake floppy_bird; do
+            for example in calculator selectors 7guis-counter 7guis-converter snake; do
               echo "Smoke testing $example"
-              timeout 30s env EFLTK_SMOKE_TEST=1 LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=x11 \
-                "target/release/examples/$example"
+              if timeout 10s env LIBGL_ALWAYS_SOFTWARE=1 EGL_PLATFORM=x11 \
+                "target/release/examples/$example"; then
+                continue
+              else
+                status=$?
+                if [[ $status -ne 124 ]]; then
+                  exit "$status"
+                fi
+              fi
             done
           '
 
