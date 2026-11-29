@@ -15,7 +15,6 @@ mod models {
         }
     }
 
-    #[derive(Default)]
     pub struct Model {
         pub names: Vec<Name>,
         pub prefix: String,
@@ -25,6 +24,14 @@ mod models {
     }
 
     impl Model {
+        pub fn select(&mut self, full_name: &str) {
+            if let Some(name) = self.names.iter().find(|name| name.full() == full_name) {
+                self.first.clone_from(&name.first);
+                self.last.clone_from(&name.last);
+                self.selected = Some(full_name.to_string());
+            }
+        }
+
         pub fn filtered(&self) -> Vec<String> {
             let mut result: Vec<String> = self
                 .names
@@ -44,8 +51,107 @@ mod models {
             result
         }
 
+        pub fn create(&mut self) {
+            if self.first.is_empty() || self.last.is_empty() {
+                return;
+            }
+            let name = Name {
+                first: self.first.clone(),
+                last: self.last.clone(),
+            };
+            if !self
+                .names
+                .iter()
+                .any(|existing| existing.full() == name.full())
+            {
+                self.names.push(name);
+                self.names.sort_by_key(Name::full);
+                self.first.clear();
+                self.last.clear();
+                self.selected = None;
+            }
+        }
+
+        pub fn update_selected(&mut self) {
+            if self.first.is_empty() || self.last.is_empty() {
+                return;
+            }
+            let Some(index) = self
+                .selected
+                .as_deref()
+                .and_then(|selected| self.names.iter().position(|name| name.full() == selected))
+            else {
+                return;
+            };
+
+            let name = Name {
+                first: self.first.clone(),
+                last: self.last.clone(),
+            };
+            if self
+                .names
+                .iter()
+                .enumerate()
+                .any(|(other, existing)| other != index && existing.full() == name.full())
+            {
+                return;
+            }
+
+            let full_name = name.full();
+            self.names[index] = name;
+            self.names.sort_by_key(Name::full);
+            self.selected = Some(full_name);
+        }
+
+        pub fn delete_selected(&mut self) {
+            let Some(index) = self
+                .selected
+                .as_deref()
+                .and_then(|selected| self.names.iter().position(|name| name.full() == selected))
+            else {
+                return;
+            };
+            self.names.remove(index);
+            self.selected = None;
+            self.first.clear();
+            self.last.clear();
+        }
+
         pub fn find_index(&self, name: &str) -> Option<usize> {
             self.filtered().iter().position(|n| n == name)
+        }
+    }
+
+    impl Default for Model {
+        fn default() -> Self {
+            Self {
+                names: vec![
+                    Name {
+                        first: "Hans".into(),
+                        last: "Emil".into(),
+                    },
+                    Name {
+                        first: "Max".into(),
+                        last: "Mustermann".into(),
+                    },
+                    Name {
+                        first: "Roman".into(),
+                        last: "Tisch".into(),
+                    },
+                    Name {
+                        first: "Peter".into(),
+                        last: "Müller".into(),
+                    },
+                    Name {
+                        first: "Heinrich".into(),
+                        last: "Heine".into(),
+                    },
+                ],
+                prefix: String::new(),
+                first: String::new(),
+                last: String::new(),
+                selected: None,
+            }
         }
     }
 }
@@ -92,6 +198,8 @@ impl Component for Crud {
             self.list.set_value(index as i32);
         }
 
+        self.create_btn
+            .set_disabled(model.first.is_empty() || model.last.is_empty());
         let has_selection = model.selected.is_some();
         self.update_btn.set_disabled(!has_selection);
         self.delete_btn.set_disabled(!has_selection);
@@ -109,57 +217,10 @@ impl Component for Crud {
             Msg::SetLast(value) => {
                 model.last = value;
             }
-            Msg::Select(name) => {
-                model.selected = Some(name);
-            }
-            Msg::Create => {
-                if !model.first.is_empty() && !model.last.is_empty() {
-                    let name = models::Name {
-                        first: model.first.clone(),
-                        last: model.last.clone(),
-                    };
-                    let full_name = name.full();
-                    if !model.names.iter().any(|n| n.full() == full_name) {
-                        model.names.push(name);
-                        model.names.sort_by_key(|a| a.full());
-                        model.first = String::new();
-                        model.last = String::new();
-                        model.selected = None;
-                    }
-                }
-            }
-            Msg::Update => {
-                if let Some(ref selected_name) = model.selected
-                    && !model.first.is_empty()
-                    && !model.last.is_empty()
-                {
-                    let new_name = models::Name {
-                        first: model.first.clone(),
-                        last: model.last.clone(),
-                    };
-                    let new_full = new_name.full();
-                    if !model.names.iter().any(|n| n.full() == new_full)
-                        && let Some(index) =
-                            model.names.iter().position(|n| n.full() == *selected_name)
-                    {
-                        model.names[index] = new_name;
-                        model.names.sort_by_key(|a| a.full());
-                        model.selected = Some(new_full);
-                        model.first = String::new();
-                        model.last = String::new();
-                    }
-                }
-            }
-            Msg::Delete => {
-                if let Some(ref selected_name) = model.selected
-                    && let Some(index) = model.names.iter().position(|n| n.full() == *selected_name)
-                {
-                    model.names.remove(index);
-                    model.selected = None;
-                    model.first = String::new();
-                    model.last = String::new();
-                }
-            }
+            Msg::Select(name) => model.select(&name),
+            Msg::Create => model.create(),
+            Msg::Update => model.update_selected(),
+            Msg::Delete => model.delete_selected(),
         }
         true
     }
@@ -243,4 +304,48 @@ impl Component for Crud {
 
 fn main() -> EflResult<()> {
     Crud::run("Simple", 400, 640)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::models::Model;
+
+    #[test]
+    fn selecting_a_person_populates_fields_and_allows_renaming() {
+        let mut model = Model::default();
+        model.select("EMIL, HANS");
+
+        assert_eq!(model.first, "Hans");
+        assert_eq!(model.last, "Emil");
+        model.first = "Hans Updated".to_string();
+        model.update_selected();
+
+        assert!(
+            model
+                .names
+                .iter()
+                .any(|name| name.full() == "EMIL, HANS UPDATED")
+        );
+        assert_eq!(model.selected.as_deref(), Some("EMIL, HANS UPDATED"));
+    }
+
+    #[test]
+    fn updating_to_another_person_does_not_create_a_duplicate() {
+        let mut model = Model::default();
+        model.select("EMIL, HANS");
+        model.first = "Max".to_string();
+        model.last = "Mustermann".to_string();
+
+        model.update_selected();
+
+        assert_eq!(
+            model
+                .names
+                .iter()
+                .filter(|name| name.full() == "MUSTERMANN, MAX")
+                .count(),
+            1
+        );
+        assert_eq!(model.selected.as_deref(), Some("EMIL, HANS"));
+    }
 }
