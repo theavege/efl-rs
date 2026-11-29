@@ -166,11 +166,8 @@ EFL objects are confined to the thread that initializes and runs EFL. Widget,
 timer, and item handles must remain `!Send` and `!Sync`.
 
 `spawn_main` is intended to marshal work from worker threads to the EFL thread.
-Its current signature accepts a non-`Send` closure and its implementation
-creates an Ecore timer directly. Before this API can promise cross-thread use,
-it must require `Send + 'static` and use an EFL-supported thread-safe dispatch
-mechanism. Otherwise it must be explicitly restricted to calls already made
-on the EFL thread. The threading guide and implementation must agree.
+It requires a `Send + 'static` closure and uses Ecore's thread-safe main-loop
+dispatch mechanism. The closure executes asynchronously on the EFL thread.
 
 ### Callbacks
 

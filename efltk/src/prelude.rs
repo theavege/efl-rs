@@ -26,9 +26,9 @@
 //!
 //! - **All EFL objects live on the main loop thread**
 //! - Widget wrappers are `!Send`/`!Sync` to enforce this at compile time
-//! - The sanctioned way to marshal work to the main thread is via `Timer` callbacks
-//! - For one-shot work, use `Timer::new(0.0, func)` for immediate execution
-//! - For async work from other threads, spawn a thread and use `Timer` to communicate back
+//! - Use `spawn_main` to marshal `Send + 'static` work from another thread
+//! - `spawn_main` uses Ecore's thread-safe main-loop dispatch mechanism
+//! - Use `Timer` for work scheduled by the EFL event loop
 //!
 //! # Error Handling
 //!

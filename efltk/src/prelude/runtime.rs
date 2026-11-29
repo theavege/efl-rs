@@ -188,8 +188,8 @@ pub fn exit() {
 /// Spawn a function on the EFL main loop thread.
 ///
 /// This is the sanctioned way to marshal work from background threads back to
-/// the main thread where EFL objects live. The function will be executed asynchronously
-/// on the main thread via a timer with zero timeout.
+/// the main thread where EFL objects live. The function will be executed
+/// asynchronously on the main thread via Ecore's thread-safe call mechanism.
 ///
 /// # Threading Model
 ///
@@ -225,16 +225,57 @@ pub fn exit() {
 ///
 /// # Implementation
 ///
-/// This function creates a oneshot timer that executes the closure immediately on the
-/// main thread. The timer is freed automatically after execution.
-pub fn spawn_main<F: FnOnce() + 'static>(func: F) {
-    let mut func = Some(func);
-    Timer::new(0.0, move || {
-        if let Some(func) = func.take() {
-            func();
+/// The closure must be `Send` because it is transferred to Ecore's main loop
+/// from the calling thread.
+pub fn spawn_main<F: FnOnce() + Send + 'static>(func: F) {
+    let data = Box::into_raw(Box::new(func)).cast::<c_void>();
+    unsafe {
+        ecore_main_loop_thread_safe_call_async(Some(spawn_main_callback::<F>), data);
+    }
+}
+
+unsafe extern "C" fn spawn_main_callback<F: FnOnce() + Send + 'static>(data: *mut c_void) {
+    if data.is_null() {
+        return;
+    }
+
+    let func = unsafe { Box::from_raw(data.cast::<F>()) };
+    let _ = catch_unwind(AssertUnwindSafe(func));
+}
+
+#[cfg(test)]
+mod spawn_main_tests {
+    use super::*;
+    use std::thread;
+
+    #[test]
+    fn schedules_worker_closure_on_main_loop_thread() {
+        unsafe {
+            ecore_init();
         }
-        false
-    });
+
+        let main_thread = thread::current().id();
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let worker = thread::spawn(move || {
+            spawn_main(move || {
+                sender.send(thread::current().id()).unwrap();
+                unsafe {
+                    ecore_main_loop_quit();
+                }
+            });
+        });
+
+        unsafe {
+            ecore_main_loop_begin();
+        }
+        worker.join().expect("worker thread panicked");
+        let callback_thread = receiver.recv().expect("callback was not scheduled");
+        unsafe {
+            ecore_shutdown();
+        }
+
+        assert_eq!(callback_thread, main_thread);
+    }
 }
 
 impl crate::Timer {
