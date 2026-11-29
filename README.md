@@ -83,8 +83,12 @@ cargo run -p efltk --example calculator
 cargo run -p efltk --example selectors
 cargo run -p efltk --example 7guis-counter
 cargo run -p efltk --example 7guis-converter
+cargo run -p efltk --example audioplayer
 cargo run -p efltk --example snake
 ```
+
+`audioplayer` is a small music player with directory browsing, playlist
+management, and playback controls.
 
 `snake` is a small game loop (`load` / `update` / `draw` / `keypressed`) drawn
 with `GLView`.
