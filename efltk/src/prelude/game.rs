@@ -561,15 +561,13 @@ pub trait Game: Default + 'static {
             })
             .with_render({
                 let world = world.clone();
-                move |gl, w, h| {
-                    world.borrow_mut().update(0.25);
-                    world.borrow().draw(gl, w, h);
-                }
+                move |gl, w, h| world.borrow().draw(gl, w, h)
             });
-        crate::Timer::new(0.25, move || {
+        crate::Timer::new(1.0 / 60.0, move || {
             if !view.is_set() {
                 return false;
             }
+            world.borrow_mut().update(1.0 / 60.0);
             unsafe { elm_glview_changed_set(view.as_raw()) };
             true
         })
