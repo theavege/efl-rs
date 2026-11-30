@@ -1,5 +1,87 @@
 use super::*;
 
+type CallbackPanicHook = dyn Fn(&str) + Send + Sync + 'static;
+
+fn callback_panic_hook() -> &'static Mutex<std::sync::Arc<CallbackPanicHook>> {
+    static HOOK: OnceLock<Mutex<std::sync::Arc<CallbackPanicHook>>> = OnceLock::new();
+    HOOK.get_or_init(|| {
+        Mutex::new(std::sync::Arc::new(|message| {
+            eprintln!("{message}");
+        }))
+    })
+}
+
+/// Set the process-wide hook used to report panics caught in EFL callbacks.
+///
+/// The hook receives a diagnostic string containing the callback context and
+/// panic message. By default, diagnostics are written to standard error.
+/// Panics remain contained at the FFI boundary; a panicking reporting hook is
+/// also contained and reported to standard error.
+///
+/// # Example
+///
+/// ```no_run
+/// use efltk::prelude::set_callback_panic_hook;
+///
+/// set_callback_panic_hook(|message| eprintln!("application: {message}"));
+/// ```
+pub fn set_callback_panic_hook(hook: impl Fn(&str) + Send + Sync + 'static) {
+    let mut current = callback_panic_hook()
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    *current = std::sync::Arc::new(hook);
+}
+
+pub(crate) fn catch_callback_unwind<T>(
+    context: &'static str,
+    callback: impl FnOnce() -> T,
+) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(callback)).map_or_else(
+        |payload| {
+            let detail = payload
+                .downcast_ref::<&str>()
+                .copied()
+                .or_else(|| payload.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("non-string panic payload");
+            let message = format!("efltk: panic in {context}: {detail}");
+            let hook = callback_panic_hook()
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone();
+            if catch_unwind(AssertUnwindSafe(|| hook(&message))).is_err() {
+                eprintln!("efltk: callback panic reporting hook panicked: {message}");
+            }
+            None
+        },
+        Some,
+    )
+}
+
+#[cfg(test)]
+mod callback_panic_tests {
+    use super::*;
+
+    #[test]
+    fn caught_callback_panic_is_reported_to_the_configured_hook() {
+        let reported = std::sync::Arc::new(Mutex::new(None));
+        let reported_by_hook = std::sync::Arc::clone(&reported);
+        set_callback_panic_hook(move |message| {
+            *reported_by_hook.lock().unwrap() = Some(message.to_owned());
+        });
+
+        assert_eq!(
+            catch_callback_unwind("test callback", || panic!("callback exploded")),
+            None
+        );
+        assert_eq!(
+            reported.lock().unwrap().as_deref(),
+            Some("efltk: panic in test callback: callback exploded")
+        );
+
+        set_callback_panic_hook(|message| eprintln!("{message}"));
+    }
+}
+
 /// Start the EFL main loop with a window.
 ///
 /// Initializes EFL, creates the window from `func`, then runs until the last
@@ -271,7 +353,7 @@ unsafe extern "C" fn spawn_main_callback<F: FnOnce() + Send + 'static>(data: *mu
     }
 
     let func = unsafe { Box::from_raw(data.cast::<F>()) };
-    let _ = catch_unwind(AssertUnwindSafe(func));
+    let _ = catch_callback_unwind("spawn_main callback", func);
 }
 
 #[cfg(test)]
@@ -367,9 +449,9 @@ pub(crate) struct EcoreTimerCallback {
 
 pub(crate) unsafe fn drop_timer_callback(data: *mut c_void) {
     if !data.is_null() {
-        let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        let _ = catch_callback_unwind("timer callback cleanup", || unsafe {
             drop(Box::from_raw(data as *mut EcoreTimerCallback));
-        }));
+        });
     }
 }
 
@@ -398,9 +480,9 @@ pub(crate) unsafe fn drop_boxed_callback<T>(data: *mut c_void) {
         callback.deleted.set(true);
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("widget callback cleanup", || unsafe {
         drop(Box::from_raw(data as *mut Callback<T>));
-    }));
+    });
 }
 
 struct CallbackExecution<T> {
@@ -438,10 +520,10 @@ pub(crate) unsafe extern "C" fn smart_cb<T: WidgetExt>(
         return;
     }
     let _execution = unsafe { CallbackExecution::<T>::new(data) };
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("widget callback", || unsafe {
         let callback = &*(data as *mut Callback<T>);
         (&mut *callback.func.get())(widget_from_efl::<T>(object));
-    }));
+    });
 }
 
 unsafe extern "C" fn drop_smart_cb<T>(
@@ -540,12 +622,12 @@ unsafe extern "C" fn genlist_text_get(
     if data.is_null() {
         return std::ptr::null_mut();
     }
-    catch_unwind(AssertUnwindSafe(|| {
+    catch_callback_unwind("genlist label callback", || {
         let bytes = unsafe { CStr::from_ptr(data as *const c_char) }.to_bytes();
         CString::new(bytes)
             .map(CString::into_raw)
             .unwrap_or(std::ptr::null_mut())
-    }))
+    })
     .unwrap_or(std::ptr::null_mut())
 }
 
@@ -553,9 +635,9 @@ unsafe extern "C" fn genlist_label_del(data: *mut c_void, _obj: *mut Evas_Object
     if data.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("genlist label cleanup", || unsafe {
         drop(CString::from_raw(data as *mut c_char));
-    }));
+    });
 }
 
 pub(crate) fn genlist_label_class() -> *mut Elm_Genlist_Item_Class {
@@ -589,14 +671,14 @@ unsafe extern "C" fn slideshow_item_get(
     if data.is_null() || obj.is_null() {
         return std::ptr::null_mut();
     }
-    catch_unwind(AssertUnwindSafe(|| {
+    catch_callback_unwind("slideshow item callback", || {
         let img = unsafe { elm_image_add(obj) };
         if img.is_null() {
             return std::ptr::null_mut();
         }
         unsafe { elm_image_file_set(img, data as *const c_char, std::ptr::null()) };
         img
-    }))
+    })
     .unwrap_or(std::ptr::null_mut())
 }
 
@@ -616,7 +698,7 @@ pub(crate) unsafe extern "C" fn ecore_task_cb(data: *mut c_void) -> Eina_Bool {
     }
     let callback = unsafe { &mut *(data as *mut EcoreTimerCallback) };
     callback.state.running.set(true);
-    let keep = catch_unwind(AssertUnwindSafe(|| (callback.func)())).unwrap_or(false);
+    let keep = catch_callback_unwind("timer callback", || (callback.func)()).unwrap_or(false);
     callback.state.running.set(false);
     if !keep || callback.state.cancelled.replace(false) {
         callback.state.timer.set(None);
@@ -832,9 +914,9 @@ unsafe extern "C" fn widget_deleted(
     }
     let alive = unsafe { Box::from_raw(data as *mut Rc<Cell<bool>>) };
     alive.set(false);
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    let _ = catch_callback_unwind("widget liveness cleanup", || {
         OBJECT_LIVENESS.with(|registry| {
             registry.borrow_mut().remove(&(object as usize));
         });
-    }));
+    });
 }

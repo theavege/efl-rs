@@ -1,3 +1,4 @@
+use super::runtime::catch_callback_unwind;
 use super::*;
 
 /// Trait for OpenGL view widgets.
@@ -164,7 +165,7 @@ unsafe extern "C" fn glview_init_cb(obj: *mut Evas_Object) {
     if obj.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| {
+    let _ = catch_callback_unwind("GLView initialization callback", || {
         let pipeline = compile_gl_pipeline(unsafe { elm_glview_gl_api_get(obj) });
         let hooks = glview_hooks(obj);
         hooks.pipeline = pipeline;
@@ -173,14 +174,14 @@ unsafe extern "C" fn glview_init_cb(obj: *mut Evas_Object) {
             cb();
         }
         glview_hooks(obj).init = init;
-    }));
+    });
 }
 
 unsafe extern "C" fn glview_render_cb(obj: *mut Evas_Object) {
     if obj.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("GLView render callback", || unsafe {
         let raw = elm_glview_gl_api_get(obj);
         if raw.is_null() {
             return;
@@ -210,14 +211,14 @@ unsafe extern "C" fn glview_render_cb(obj: *mut Evas_Object) {
         }
         glview_hooks(obj).render = render;
         api.flush();
-    }));
+    });
 }
 
 unsafe extern "C" fn glview_gl_del_cb(obj: *mut Evas_Object) {
     if obj.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("GLView cleanup callback", || unsafe {
         let Some(pipeline) = glview_hooks(obj).pipeline.take() else {
             return;
         };
@@ -232,7 +233,7 @@ unsafe extern "C" fn glview_gl_del_cb(obj: *mut Evas_Object) {
         if let Some(del) = api.glDeleteBuffers {
             del(1, &pipeline.vbo);
         }
-    }));
+    });
 }
 
 unsafe extern "C" fn glview_key_cb(
@@ -244,7 +245,7 @@ unsafe extern "C" fn glview_key_cb(
     if obj.is_null() || event_info.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("GLView key callback", || unsafe {
         let ev = event_info as *mut Evas_Event_Key_Down;
         if (*ev).keyname.is_null() {
             return;
@@ -255,7 +256,7 @@ unsafe extern "C" fn glview_key_cb(
             cb(&name);
         }
         glview_hooks(obj).key = key;
-    }));
+    });
 }
 
 unsafe extern "C" fn glview_mouse_cb(
@@ -267,7 +268,7 @@ unsafe extern "C" fn glview_mouse_cb(
     if obj.is_null() || event_info.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("GLView mouse callback", || unsafe {
         let ev = event_info as *mut Evas_Event_Mouse_Down;
         let mut ox = 0;
         let mut oy = 0;
@@ -286,7 +287,7 @@ unsafe extern "C" fn glview_mouse_cb(
             cb(x, y, button);
         }
         glview_hooks(obj).mouse = mouse;
-    }));
+    });
 }
 
 unsafe extern "C" fn glview_hooks_del(
@@ -298,9 +299,9 @@ unsafe extern "C" fn glview_hooks_del(
     if data.is_null() {
         return;
     }
-    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+    let _ = catch_callback_unwind("GLView cleanup callback", || unsafe {
         drop(Box::from_raw(data as *mut GlviewHooks));
-    }));
+    });
 }
 
 /// GLES helpers from `elm_glview_gl_api_get`. Safe to call only inside GL callbacks.

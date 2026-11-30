@@ -50,7 +50,7 @@ use {
         panic::{AssertUnwindSafe, catch_unwind},
         ptr::NonNull,
         rc::{Rc, Weak},
-        sync::{OnceLock, mpsc::channel},
+        sync::{Mutex, OnceLock, mpsc::channel},
     },
 };
 
