@@ -117,7 +117,7 @@ fn fallible_text_and_window_apis_work_with_live_widgets() {
         let timer_drop_flag = DropFlag(Rc::clone(&timer_closure_dropped));
         let timer_calls = Rc::clone(&timer_called);
         let selector_result_for_timer = Rc::clone(&selector_result);
-        let timer = Timer::new(0.1, move || {
+        let timer = Timer::try_new(0.1, move || {
             let _ = &timer_drop_flag;
             timer_calls.set(timer_calls.get() + 1);
             let result = (|| {
@@ -147,7 +147,8 @@ fn fallible_text_and_window_apis_work_with_live_widgets() {
             *selector_result_for_timer.borrow_mut() = Some(result);
             exit();
             true
-        });
+        })
+        .unwrap();
         (window, timer)
     })
     .expect("EFL initialization failed");

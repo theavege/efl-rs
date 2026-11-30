@@ -392,7 +392,10 @@ mod spawn_main_tests {
 }
 
 impl crate::Timer {
-    pub fn new<F: FnMut() -> bool + 'static>(timeout: f64, func: F) -> Self {
+    /// Create a timer, returning an error if EFL cannot schedule it.
+    ///
+    /// Use this constructor when timer creation failure must be handled.
+    pub fn try_new<F: FnMut() -> bool + 'static>(timeout: f64, func: F) -> EflResult<Self> {
         let state = Rc::new(crate::TimerState::default());
         let callback = Box::new(EcoreTimerCallback {
             func: Box::new(func),
@@ -401,17 +404,27 @@ impl crate::Timer {
         let raw_ptr = Box::into_raw(callback);
         let timer =
             unsafe { ecore_timer_add(timeout, Some(ecore_task_cb), raw_ptr.cast::<c_void>()) };
-        if timer.is_null() {
+        let Some(timer) = NonNull::new(timer) else {
             // SAFETY: EFL rejected timer creation, so it will never own this callback data.
             unsafe { drop(Box::from_raw(raw_ptr)) };
-        } else {
-            state.timer.set(NonNull::new(timer));
-        }
-        crate::Timer {
+            return Err(EflError::NullTimer);
+        };
+        state.timer.set(Some(timer));
+
+        Ok(crate::Timer {
             state,
-            owns_callback: !timer.is_null(),
+            owns_callback: true,
             _not_send: PhantomData,
-        }
+        })
+    }
+
+    /// Create a timer.
+    ///
+    /// If EFL cannot schedule the timer, this convenience constructor returns
+    /// an empty timer (`is_set()` is `false`). Use [`Timer::try_new`] to handle
+    /// creation failure explicitly.
+    pub fn new<F: FnMut() -> bool + 'static>(timeout: f64, func: F) -> Self {
+        Self::try_new(timeout, func).unwrap_or_default()
     }
     pub fn as_ptr(&self) -> *mut Ecore_Timer {
         self.state.timer.get().expect("Empty Ecore_Timer!").as_ptr()
