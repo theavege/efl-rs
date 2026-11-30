@@ -1,5 +1,5 @@
 use efltk::prelude::*;
-use efltk::{Button, Gengrid, Genlist, Label, List, Timer, Window};
+use efltk::{Box, Button, Gengrid, Genlist, Label, List, Timer, Window};
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -24,6 +24,12 @@ fn fallible_text_and_window_apis_work_with_live_widgets() {
     let timer_closure_dropped = Rc::new(Cell::new(false));
     let child_widget = Rc::new(RefCell::new(None));
     let selector_result = Rc::new(RefCell::new(None));
+    let self_delete_returned = Rc::new(Cell::new(false));
+    let self_delete_closure_dropped = Rc::new(Cell::new(false));
+    let self_delete_dropped_during_callback = Rc::new(Cell::new(false));
+    let parent_delete_returned = Rc::new(Cell::new(false));
+    let parent_delete_closure_dropped = Rc::new(Cell::new(false));
+    let parent_delete_dropped_during_callback = Rc::new(Cell::new(false));
     run_with_guard(|| {
         let window = Window::try_new("runtime-test", "Runtime test").unwrap();
         let label = Label::new(&window).try_with_text("ready").unwrap();
@@ -54,6 +60,48 @@ fn fallible_text_and_window_apis_work_with_live_widgets() {
         button.del();
         assert!(!button.is_set());
         assert!(button_closure_dropped.get());
+
+        let self_delete_drop_flag = DropFlag(Rc::clone(&self_delete_closure_dropped));
+        let self_delete_button = Button::new(&window).with_callback({
+            let returned = Rc::clone(&self_delete_returned);
+            let dropped = Rc::clone(&self_delete_closure_dropped);
+            let dropped_during = Rc::clone(&self_delete_dropped_during_callback);
+            move |button| {
+                let _ = &self_delete_drop_flag;
+                let returned = Rc::clone(&returned);
+                let dropped = Rc::clone(&dropped);
+                let dropped_during = Rc::clone(&dropped_during);
+                button.del();
+                dropped_during.set(dropped.get());
+                returned.set(true);
+            }
+        });
+        self_delete_button.do_callback();
+        assert!(self_delete_returned.get());
+        assert!(self_delete_closure_dropped.get());
+        assert!(!self_delete_dropped_during_callback.get());
+
+        let parent = Box::new(&window);
+        let parent_delete_drop_flag = DropFlag(Rc::clone(&parent_delete_closure_dropped));
+        let parent_delete_button = Button::new(&parent).with_callback({
+            let returned = Rc::clone(&parent_delete_returned);
+            let dropped = Rc::clone(&parent_delete_closure_dropped);
+            let dropped_during = Rc::clone(&parent_delete_dropped_during_callback);
+            move |_| {
+                let _ = &parent_delete_drop_flag;
+                let returned = Rc::clone(&returned);
+                let dropped = Rc::clone(&dropped);
+                let dropped_during = Rc::clone(&dropped_during);
+                parent.del();
+                dropped_during.set(dropped.get());
+                returned.set(true);
+            }
+        });
+        parent_delete_button.do_callback();
+        assert!(parent_delete_returned.get());
+        assert!(parent_delete_closure_dropped.get());
+        assert!(!parent_delete_dropped_during_callback.get());
+        assert!(!parent_delete_button.is_set());
 
         *child_widget.borrow_mut() = Some(label);
         let list = List::new(&window);
@@ -105,6 +153,10 @@ fn fallible_text_and_window_apis_work_with_live_widgets() {
     .expect("EFL initialization failed");
     assert_eq!(timer_called.get(), 1);
     assert!(timer_closure_dropped.get());
+    assert!(self_delete_returned.get());
+    assert!(self_delete_closure_dropped.get());
+    assert!(parent_delete_returned.get());
+    assert!(parent_delete_closure_dropped.get());
     assert_eq!(selector_result.borrow_mut().take(), Some(Ok(())));
     assert!(!child_widget.borrow().as_ref().unwrap().is_set());
 }

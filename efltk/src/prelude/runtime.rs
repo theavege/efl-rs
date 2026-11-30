@@ -342,21 +342,60 @@ pub(crate) unsafe fn drop_timer_callback(data: *mut c_void) {
     }
 }
 
-pub(crate) struct Callback<T>(Box<dyn FnMut(T)>);
+pub(crate) struct Callback<T> {
+    func: std::cell::UnsafeCell<Box<dyn FnMut(T)>>,
+    active: Cell<usize>,
+    deleted: Cell<bool>,
+}
 
 pub(crate) fn box_callback<T: WidgetExt + 'static, F: FnMut(T) + 'static>(
     func: F,
 ) -> *mut Callback<T> {
-    Box::into_raw(Box::new(Callback(Box::new(func))))
+    Box::into_raw(Box::new(Callback {
+        func: std::cell::UnsafeCell::new(Box::new(func)),
+        active: Cell::new(0),
+        deleted: Cell::new(false),
+    }))
 }
 
 pub(crate) unsafe fn drop_boxed_callback<T>(data: *mut c_void) {
     if data.is_null() {
         return;
     }
+    let callback = unsafe { &*(data as *mut Callback<T>) };
+    if callback.active.get() != 0 {
+        callback.deleted.set(true);
+        return;
+    }
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
         drop(Box::from_raw(data as *mut Callback<T>));
     }));
+}
+
+struct CallbackExecution<T> {
+    data: *mut Callback<T>,
+}
+
+impl<T> CallbackExecution<T> {
+    unsafe fn new(data: *mut c_void) -> Self {
+        let callback = unsafe { &*(data as *mut Callback<T>) };
+        callback.active.set(callback.active.get().saturating_add(1));
+        Self {
+            data: data as *mut Callback<T>,
+        }
+    }
+}
+
+impl<T> Drop for CallbackExecution<T> {
+    fn drop(&mut self) {
+        let callback = unsafe { &*self.data };
+        let active = callback.active.get();
+        debug_assert!(active > 0);
+        callback.active.set(active - 1);
+        if active == 1 && callback.deleted.get() {
+            unsafe { drop_boxed_callback::<T>(self.data.cast()) };
+        }
+    }
 }
 
 pub(crate) unsafe extern "C" fn smart_cb<T: WidgetExt>(
@@ -367,9 +406,10 @@ pub(crate) unsafe extern "C" fn smart_cb<T: WidgetExt>(
     if data.is_null() || object.is_null() {
         return;
     }
+    let _execution = unsafe { CallbackExecution::<T>::new(data) };
     let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
-        let callback = &mut *(data as *mut Callback<T>);
-        (callback.0)(widget_from_efl::<T>(object));
+        let callback = &*(data as *mut Callback<T>);
+        (&mut *callback.func.get())(widget_from_efl::<T>(object));
     }));
 }
 

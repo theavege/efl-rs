@@ -16,10 +16,12 @@ a handle.
 ## Callback ownership
 
 Closures installed as widget callbacks are owned by the native object and freed
-when it is deleted. A `Timer` owns its callback; `del()` or dropping the timer
-stops it and releases the closure. If a timer callback returns `false`, its
-closure is released when the timer stops. `Component::mount` returns a `Timer`;
-keep it alive while the component should process events.
+when it is deleted. If a callback deletes its widget or an ancestor, its closure
+is released after the active callback returns. A `Timer` owns its callback;
+`del()` or dropping the timer stops it and releases the closure. If a timer
+callback returns `false`, its closure is released when the timer stops.
+`Component::mount` returns a `Timer`; keep it alive while the component should
+process events.
 
 `WidgetItem` values are handles into their parent widget's item collection. The
 parent owns the underlying item; removing the item or deleting the parent
