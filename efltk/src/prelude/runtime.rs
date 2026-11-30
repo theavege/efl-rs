@@ -97,6 +97,14 @@ mod liveness_tests {
     }
 }
 
+struct EflLifecycleGuard;
+
+impl Drop for EflLifecycleGuard {
+    fn drop(&mut self) {
+        unsafe { elm_shutdown() };
+    }
+}
+
 /// Run the EFL event loop while retaining an application guard.
 ///
 /// This is the underlying implementation of [`run()`]. The guard is dropped after
@@ -110,7 +118,8 @@ mod liveness_tests {
 ///
 /// # Errors
 ///
-/// Returns an error if command-line arguments contain null bytes.
+/// Returns an error if command-line arguments contain null bytes or EFL
+/// initialization fails.
 ///
 /// # Example
 ///
@@ -133,8 +142,14 @@ pub fn run_with_guard(func: impl Fn() -> (crate::Window, crate::Timer)) -> EflRe
 
     let c_args_ptr: Vec<*const i8> = c_args.iter().map(|arg| arg.as_ptr()).collect();
 
+    let init_count =
+        unsafe { elm_init(c_args_ptr.len() as i32, c_args_ptr.as_ptr() as *mut *mut i8) };
+    if init_count <= 0 {
+        return Err(EflError::Other("EFL initialization failed".to_string()));
+    }
+    let _lifecycle = EflLifecycleGuard;
+
     unsafe {
-        elm_init(c_args_ptr.len() as i32, c_args_ptr.as_ptr() as *mut *mut i8);
         elm_policy_set(
             Elm_Policy_ELM_POLICY_QUIT,
             Elm_Policy_Quit_ELM_POLICY_QUIT_LAST_WINDOW_CLOSED as i32,
@@ -147,8 +162,24 @@ pub fn run_with_guard(func: impl Fn() -> (crate::Window, crate::Timer)) -> EflRe
     if window.is_set() {
         window.del();
     }
-    unsafe { elm_shutdown() };
     Ok(())
+}
+
+#[cfg(test)]
+mod lifecycle_tests {
+    use super::*;
+
+    #[test]
+    fn run_with_guard_shuts_down_when_creator_panics() {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _ = run_with_guard(|| panic!("creator panicked"));
+        }));
+        assert!(result.is_err());
+
+        let init_count = unsafe { elm_init(0, std::ptr::null_mut()) };
+        assert_eq!(init_count, 1, "EFL was not shut down after the panic");
+        unsafe { elm_shutdown() };
+    }
 }
 
 /// Exit the EFL main loop.
