@@ -2,7 +2,7 @@
 
 | Status | Architecture and release requirements for the pre-1.0 project |
 | --- | --- |
-| Current crate versions | `efltk` and `efltk-sys` 0.0.8 |
+| Current crate versions | `efltk` and `efltk-sys` 0.0.9 |
 | First stable target | 0.1.0 |
 
 This document describes the project's purpose, current architecture, public
@@ -130,29 +130,17 @@ EFL owns widget and item allocations. Rust wrappers are non-owning handles;
 creating or dropping a wrapper does not create or delete the native object.
 Containers own child objects, and item collections own their items.
 
-The current handle representation stores an optional non-null native pointer.
-`Default` creates an empty wrapper. `is_set()` means that the wrapper contains a
-pointer; it does **not** query whether EFL has since deleted that object.
+`Default` creates an empty wrapper. Safe widget and item handles track native
+deletion; deleting an object or its parent, or deleting an item, invalidates all
+tracked handles to it. `is_set()` reports whether a tracked handle is still
+live. The Rust type system does not tie child lifetimes to parent lifetimes, so
+this runtime tracking is what prevents safe operations from using deleted
+objects. Raw-pointer constructors remain `unsafe` and rely on the caller to
+uphold their documented pointer-validity contract.
 
-Calling `del()` on an object, deleting an item, or deleting a parent invalidates
-all Rust handles to the deleted native object and its descendants. The current
-types do not tie child lifetimes to parent lifetimes, and aliases are not
-updated when another handle deletes the object. Calling a safe method through
-such an invalidated handle is therefore a release-blocking soundness risk.
-
-### Required decision before 0.1.0
-
-Choose and implement one coherent invalidation contract:
-
-1. Track native deletion so all aliases become detectably empty before any safe
-   operation can use the pointer; or
-2. Redesign destructive/raw operations and handle construction so invalidation
-   cannot be reached through safe Rust, with explicit unsafe contracts for
-   operations that can invalidate other handles.
-
-Document the selected model in the memory guide and cover deletion through a
-widget, item, and parent with tests. Do not describe `is_set()` as proof that a
-native object is still alive.
+This invalidation model is implemented, documented in the memory guide, and
+covered by runtime tests for widgets and items. Keep those guarantees covered
+as destructive operations evolve.
 
 Raw-pointer constructors for widgets, items, timers, and GL API tables are
 `unsafe`. Their safety documentation must require a pointer of the right type,
@@ -193,9 +181,9 @@ an `extern "C"` callback boundary; current callback trampolines use
   active lifetime and stop it before deleting its parent.
   `Component::run` owns its top-level mount through shutdown.
 
-Current gap: `run` returns `EflResult<()>`, but the implementation does not
-currently convert the return value of `elm_init` into an error. The runtime
-contract and implementation must be reconciled before stable release.
+`run_with_guard` checks the return value of `elm_init` and returns an error if
+initialization fails. Since `run` delegates to it, initialization failures are
+propagated through both entry points.
 
 ## 6. `Component` architecture
 
@@ -209,9 +197,9 @@ A component separates four roles:
 `mount` builds the view, applies initial state, then periodically drains queued
 events and calls `update` when `handle` reports that rendering is needed. The
 mount handle is the owner of this polling lifetime. Current behavior polls each
-component's channel on a 40 ms Ecore timer, including when no events are queued;
-the cost and latency of that policy should be measured before scaling it to
-large numbers of mounted components.
+component's channel on a 160 ms Ecore timer, including when no events are
+queued; the cost and latency of that policy should be measured before scaling
+it to large numbers of mounted components.
 
 Before 0.1.0, document the meaning of the `bool` returned by `handle`, define
 how a component reports mount or timer creation failure, and ensure parent
@@ -247,8 +235,8 @@ match the enabled matrix, and all three platforms must be restored before the
 
 The 0.1.0 release is ready when all of the following are true:
 
-1. The ownership/invalidation decision above is implemented, documented, and
-   covered by tests; no safe API path can use a deleted native handle.
+1. The implemented ownership/invalidation guarantees remain documented and
+   covered by tests; no safe API path can use a deleted tracked native handle.
 2. Cross-thread dispatch has a sound `Send` contract and uses a thread-safe EFL
    mechanism, or the API/docs clearly limit it to the EFL thread.
 3. Initialization errors, timer creation failures, callback cleanup, and
@@ -265,8 +253,8 @@ The 0.1.0 release is ready when all of the following are true:
 
 ## 9. Recommended order of work
 
-1. Resolve handle invalidation and `spawn_main` thread-safety first; these
-   define what the safe API can promise.
+1. Preserve the implemented handle-invalidation guarantees and verify
+   `spawn_main` thread-safety; these define what the safe API can promise.
 2. Align `run`, `Timer`, and callback error behavior with those
    ownership and threading contracts.
 3. Complete fallible API coverage and document legacy convenience behavior.
