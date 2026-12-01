@@ -107,13 +107,13 @@ impl Component for Calc {
             .with_single_line(false)
             .with_tooltip("Output");
         efltk::Separator::new(&col);
-        let raw = efltk::Box::new(prt)
+        let raw = efltk::Box::new(&col)
             .with_homogeneous(true)
             .with_horizontal(true);
         let oper = efltk::Entry::new(&raw)
             .with_scrollable(false)
             .with_tooltip("Operation");
-        let col1 = efltk::Box::new(prt).with_homogeneous(true);
+        let col1 = efltk::Box::new(&raw).with_homogeneous(true);
         let prev = efltk::Entry::new(&col1)
             .with_editable(false)
             .with_tooltip("Previos");
@@ -128,7 +128,7 @@ impl Component for Calc {
             ["1", "2", "3", "+"],
             ["0", ".", "<", "="],
         ] {
-            efltk::Box::new(prt)
+            efltk::Box::new(&col)
                 .with_homogeneous(true)
                 .with_horizontal(true)
                 .inside(|prt| {

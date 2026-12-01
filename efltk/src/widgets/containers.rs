@@ -137,6 +137,13 @@ impl ContainerExt for Window {
         child.show();
     }
 }
+impl Drop for Window {
+    fn drop(&mut self) {
+        if self.is_set() {
+            self.del();
+        }
+    }
+}
 impl WindowExt for Window {}
 
 impl_widget!(Box);

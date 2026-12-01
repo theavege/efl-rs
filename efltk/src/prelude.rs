@@ -57,6 +57,7 @@ use {
 mod component;
 mod containers;
 mod core;
+#[cfg(feature = "game")]
 mod game;
 mod runtime;
 mod selectors;
@@ -65,6 +66,7 @@ mod widgets;
 pub use component::*;
 pub use containers::*;
 pub use core::*;
+#[cfg(feature = "game")]
 pub use game::*;
 pub use runtime::*;
 pub use selectors::*;

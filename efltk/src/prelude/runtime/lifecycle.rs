@@ -112,13 +112,9 @@ pub fn run_with_guard(func: impl Fn() -> (crate::Window, crate::Timer)) -> EflRe
             Elm_Policy_Quit_ELM_POLICY_QUIT_LAST_WINDOW_CLOSED as i32,
         );
     }
-    let (window, mut timer) = func();
+    let (window, mut _timer) = func();
     window.show();
     unsafe { elm_run() };
-    timer.del();
-    if window.is_set() {
-        window.del();
-    }
     Ok(())
 }
 

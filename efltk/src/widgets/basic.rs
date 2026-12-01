@@ -291,5 +291,7 @@ impl_widget!(Web);
 #[cfg(feature = "web")]
 impl WebExt for Web {}
 
+#[cfg(feature = "game")]
 impl_widget!(Glview);
+#[cfg(feature = "game")]
 impl GlviewExt for Glview {}
