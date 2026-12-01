@@ -4,7 +4,7 @@ version = "0.0.9"
 authors = ["Artem V. Ageev <artem.v.ageev@gmail.com>"]
 license = "LGPL-2.1-only"
 repository = "https://github.com/theavege/efl-rs"
-homepage = "https://github.com/theavege/efl-rs"
+homepage = "https://www.enlightenment.org"
 description = "Enlightenment Foundation Libraries bindings in Rust"
 keywords = ["EFL", "enlightenment"]
 categories = ["api-bindings", "gui"]
@@ -21,12 +21,7 @@ web = []
 map = []
 video = []
 photocam = []
+game = []
 
 [dev-dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["json", "native-tls", "blocking"] }
-xlsxwriter = { version = "0" }
 chrono = { version = "0.4" }
-serde = { version="1", features = ["derive"] }
-serde_json = { version = "1" }
-regex = { version = "1.12" }
-walkdir = { version = "2.5" }

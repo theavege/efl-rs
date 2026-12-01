@@ -15,31 +15,10 @@
 
 #![forbid(unsafe_code)]
 
-mod common;
-
-use {
-    efltk::{
-        Glview, Label, Window,
-        prelude::{
-            BoxExt, ContainerExt, GlApi, GlviewExt, LabelExt, TextExt, WidgetExt, WindowExt, exit,
-            run_with_guard,
-        },
-    },
-    std::{cell::RefCell, rc::Rc},
-};
-
 const GRID: i32 = 20;
 const STEP: f64 = 0.12;
 
-/// LÖVE-shaped game callbacks. The EFL host below is `love.run`.
-trait Love {
-    fn load() -> Self;
-    fn update(&mut self, dt: f64);
-    fn draw(&self, gl: &GlApi, w: i32, h: i32);
-    fn keypressed(&mut self, key: &str);
-}
-
-struct Snake {
+struct World {
     body: Vec<(i32, i32)>,
     dir: (i32, i32),
     queued: (i32, i32),
@@ -50,7 +29,7 @@ struct Snake {
     seed: u32,
 }
 
-impl Snake {
+impl World {
     fn spawn_food(&mut self) {
         for _ in 0..GRID * GRID {
             self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
@@ -87,21 +66,10 @@ impl Snake {
             self.body.pop();
         }
     }
-
-    fn status(&self) -> String {
-        if self.alive {
-            format!(
-                "Score: {}   arrows/WASD  Space restart  Esc quit",
-                self.score
-            )
-        } else {
-            format!("Game over — {}  Space restart  Esc quit", self.score)
-        }
-    }
 }
 
-impl Love for Snake {
-    fn load() -> Self {
+impl Default for World {
+    fn default() -> Self {
         let mut snake = Self {
             body: vec![(6, 10), (5, 10), (4, 10)],
             dir: (1, 0),
@@ -115,7 +83,11 @@ impl Love for Snake {
         snake.spawn_food();
         snake
     }
+}
 
+use efltk::prelude::*;
+
+impl Game for World {
     fn update(&mut self, dt: f64) {
         self.accum += dt;
         while self.accum >= STEP {
@@ -152,7 +124,7 @@ impl Love for Snake {
             "Left" | "a" | "A" => (-1, 0),
             "Right" | "d" | "D" => (1, 0),
             "space" | "spacebar" => {
-                *self = Self::load();
+                *self = Self::default();
                 return;
             }
             "Escape" | "q" | "Q" => {
@@ -167,36 +139,6 @@ impl Love for Snake {
     }
 }
 
-fn main() {
-    run_with_guard(|| {
-        let smoke_timer = common::smoke_timer();
-        let win = Window::new("snake", "Snake")
-            .with_min_size(480, 520)
-            .with_center(true);
-        efltk::Box::new(&win).inside(|prt| {
-            let game = Rc::new(RefCell::new(Snake::load()));
-            let status = Rc::new(Label::new(prt).with_text(&game.borrow().status()));
-            Glview::new(prt)
-                .with_weight(true, true)
-                .with_render({
-                    let game = game.clone();
-                    move |gl, w, h| game.borrow().draw(gl, w, h)
-                })
-                .with_key_down({
-                    let game = game.clone();
-                    move |key| game.borrow_mut().keypressed(key)
-                })
-                .with_tick(1.0 / 30.0, {
-                    let game = game.clone();
-                    let status = status.clone();
-                    move |dt| {
-                        let mut snake = game.borrow_mut();
-                        snake.update(dt);
-                        status.set_text(&snake.status());
-                    }
-                });
-        });
-        (win, smoke_timer)
-    })
-    .expect("EFL initialization failed");
+fn main() -> EflResult<()> {
+    World::run("Snake", 400, 640)
 }

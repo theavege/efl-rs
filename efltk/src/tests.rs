@@ -637,14 +637,12 @@ mod timer_tests {
     #[test]
     fn test_timer_creation() {
         let timer = Timer::default();
-        assert!(timer.0.is_none());
         assert!(!timer.is_set());
     }
 
     #[test]
     fn test_timer_from_raw() {
         let timer = unsafe { Timer::from_raw(std::ptr::null_mut()) };
-        assert!(timer.0.is_none());
         assert!(!timer.is_set());
     }
 
@@ -675,9 +673,9 @@ mod widget_item_tests {
     #[test]
     fn test_widget_item_as_raw_panics_on_empty() {
         let item = WidgetItem::default();
-        let result = std::panic::catch_unwind(|| {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             item.as_raw();
-        });
+        }));
         assert!(result.is_err());
     }
 }

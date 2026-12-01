@@ -39,15 +39,15 @@ reports the detected version and warns when it is below 1.25.
 | Platform | CI coverage | Native EFL setup |
 | --- | --- | --- |
 | Ubuntu Linux | Build, tests, docs, examples, and Xvfb smoke tests | `libefl-all-dev` |
-| macOS | Build, tests, docs, and examples | Homebrew `efl` |
-| Windows | Build and tests through MSYS2 `clang64` | MSYS2 `efl` package |
+| macOS | Not currently in the CI matrix | Homebrew `efl` |
+| Windows | Not currently in the CI matrix | MSYS2 `efl` package |
 
 The table describes automated coverage, not a guarantee that every EFL backend
 or optional widget feature is available on every distribution.
 
 ```toml
 [dependencies]
-efltk = "0.0.8"
+efltk = "0.0.9"
 ```
 
 ## First window
@@ -76,22 +76,22 @@ fn main() {
 }
 ```
 
-Run the same example from the repository with:
-
-```sh
-cargo run -p efltk --example first_window
-```
-
 ## Examples
 
 ```sh
-cargo run -p efltk --example first_window
-cargo run -p efltk --example simple
+cargo run -p efltk --example calculator
+cargo run -p efltk --example selectors
+cargo run -p efltk --example 7guis-counter
+cargo run -p efltk --example 7guis-converter
+cargo run -p efltk --example audioplayer
 cargo run -p efltk --example snake
-cargo run -p efltk --example floppy_bird
 ```
 
-`snake` and `floppy_bird` are LÖVE-style loops (`load` / `update` / `draw` / `keypressed`, plus click-to-flap on Floppy Bird) drawn with `GLView`.
+`audioplayer` is a small music player with directory browsing, playlist
+management, and playback controls.
+
+`snake` is a small game loop (`load` / `update` / `draw` / `keypressed`) drawn
+with `GLView`.
 
 ## Work in process
 
@@ -128,7 +128,7 @@ cargo run -p efltk --example floppy_bird
 
 ## Transition Table
 
-Release plan for the first stable version: [Spec.md](Spec.md).
+Release plan for the first stable version: [SPEC.md](SPEC.md).
 
 Rough equivalents between common widgets of GTK+ 3 and widgets of EFL. The ✅ column marks
 widgets that already have a safe wrapper in [`efltk`](efltk/src/lib.rs).
@@ -174,149 +174,3 @@ widgets that already have a safe wrapper in [`efltk`](efltk/src/lib.rs).
 ## Screenshots
 
 ![enlightenment](https://www.enlightenment.org/_media/aa/shot-2021-12-13_17-49-55.png)
-
-## [UML: Class Diagram](https://plantuml.com)
-
-```plantuml
-@startuml
-!theme sunlust
-skinparam linetype ortho
-left to right direction
-package "efl" #line.dashed {
-    package containers #line.dotted {
-        struct Box {
-            -ptr : Pointer
-        }
-        struct Naviframe {
-            -ptr : Pointer
-        }
-        struct Frame {
-            -ptr : Pointer
-        }
-        struct Panes {
-            -ptr : Pointer
-        }
-        struct Table {
-            -ptr : Pointer
-        }
-        struct Scroller {
-            -ptr : Pointer
-        }
-    }
-    package outputs #line.dotted {
-        struct Label {
-            -ptr : Pointer
-        }
-        struct ProgressBar {
-            -ptr : Pointer
-        }
-        struct Separator {
-            -ptr : Pointer
-        }
-        struct Image {
-            -ptr : Pointer
-        }
-    }
-    package inputs #line.dotted {
-        struct Button {
-            -ptr : Pointer
-        }
-        struct Check {
-            -ptr : Pointer
-        }
-        struct Entry {
-            -ptr : Pointer
-        }
-        struct List {
-            -ptr : Pointer
-        }
-        struct Radio {
-            -ptr : Pointer
-        }
-        struct Slider {
-            -ptr : Pointer
-        }
-        struct Spinner {
-            -ptr : Pointer
-        }
-        struct SegmentControl {
-            -ptr : Pointer
-        }
-    }
-    package prelude #line.dotted {
-        interface WidgetExt {
-            #ptr as_raw()
-            #from_raw(ptr)
-            #is_set()
-            #del()
-            #show()
-            +set_disabled(bool)
-            +Self with_tooltip()
-            +Self with_cursor()
-        }
-        interface TextExt {
-            +str text()
-            +set_text(str)
-        }
-        interface ContainerExt {
-            #add_item(WidgetExt)
-        }
-        interface OrientationExt {
-            +Self with_horizontal()
-        }
-        interface InputsExt {
-            +do_callback()
-            +type value()
-            +set_value(type)
-            +Self with_callback()
-        }
-        interface RangerExt {
-            +Self with_range(f64, f64)
-            +Self with_step(f64)
-            +Self with_format(str)
-        }
-        interface SelectorExt {
-            +u32 length()
-            +Self with_items([str])
-        }
-        interface OrientationExt extends WidgetExt
-        interface ContainerExt extends WidgetExt
-        interface TextExt extends WidgetExt
-        interface InputsExt extends WidgetExt
-        interface RangerExt extends InputsExt
-        interface SelectorExt extends InputsExt
-    }
-    struct outputs.Label implements prelude.TextExt
-
-    struct outputs.Separator implements prelude.OrientationExt
-
-    struct containers.Box implements prelude.OrientationExt
-    struct containers.Box implements prelude.ContainerExt
-
-    struct containers.Frame implements prelude.TextExt
-    struct containers.Frame implements prelude.OrientationExt
-
-    struct containers.Panes implements prelude.ContainerExt
-    struct containers.Panes implements prelude.OrientationExt
-
-    struct containers.Window implements prelude.ContainerExt
-    struct containers.Table implements prelude.ContainerExt
-    struct containers.Scroller implements prelude.ContainerExt
-
-    struct inputs.Button implements prelude.TextExt
-    struct inputs.Check implements prelude.TextExt
-    struct inputs.Radio implements prelude.TextExt
-    struct inputs.Button implements prelude.InputsExt
-
-    struct inputs.Entry implements prelude.InputsExt
-
-    struct inputs.Slider implements prelude.RangerExt
-    struct inputs.Slider implements prelude.OrientationExt
-
-    struct inputs.Spinner implements prelude.RangerExt
-
-    struct inputs.List implements prelude.SelectorExt
-    struct inputs.SegmentControl implements prelude.SelectorExt
-}
-@enduml
-```

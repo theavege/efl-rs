@@ -74,7 +74,6 @@ mod models {
 
 use efltk::prelude::*;
 
-#[derive(Default)]
 pub struct Calc {
     outp: efltk::Entry,
     prev: efltk::Entry,
@@ -101,56 +100,62 @@ impl Component for Calc {
         self.curr
             .update(&format!("<bigger><code>{}</bigger></code>", model.current));
     }
-    fn view(&mut self, prt: &impl ContainerExt, sender: Sender<Self::Event>) {
-        efltk::Box::new(prt).inside(|prt| {
-            self.outp = efltk::Entry::new(prt)
-                .with_editable(false)
-                .with_single_line(false)
-                .with_tooltip("Output");
-            efltk::Separator::new(prt);
-            efltk::Box::new(prt)
+    fn new(prt: &impl ContainerExt, sender: Sender<Self::Event>) -> Self {
+        let col = efltk::Box::new(prt);
+        let outp = efltk::Entry::new(&col)
+            .with_editable(false)
+            .with_single_line(false)
+            .with_tooltip("Output");
+        efltk::Separator::new(&col);
+        let raw = efltk::Box::new(&col)
+            .with_homogeneous(true)
+            .with_horizontal(true);
+        let oper = efltk::Entry::new(&raw)
+            .with_scrollable(false)
+            .with_tooltip("Operation");
+        let col1 = efltk::Box::new(&raw).with_homogeneous(true);
+        let prev = efltk::Entry::new(&col1)
+            .with_editable(false)
+            .with_tooltip("Previos");
+        let curr = efltk::Entry::new(&col1)
+            .with_editable(false)
+            .with_tooltip("Current");
+        efltk::Separator::new(&col);
+        for row in [
+            ["CE", "C", "%", "/"],
+            ["7", "8", "9", "x"],
+            ["4", "5", "6", "-"],
+            ["1", "2", "3", "+"],
+            ["0", ".", "<", "="],
+        ] {
+            efltk::Box::new(&col)
                 .with_homogeneous(true)
                 .with_horizontal(true)
                 .inside(|prt| {
-                    self.oper = efltk::Entry::new(prt)
-                        .with_scrollable(false)
-                        .with_tooltip("Operation");
-                    efltk::Box::new(prt).with_homogeneous(true).inside(|prt| {
-                        self.prev = efltk::Entry::new(prt)
-                            .with_editable(false)
-                            .with_tooltip("Previos");
-                        self.curr = efltk::Entry::new(prt)
-                            .with_editable(false)
-                            .with_tooltip("Current");
-                    });
+                    for cell in row {
+                        efltk::Button::new(prt)
+                            .with_size(-1, 45)
+                            .with_text(cell)
+                            .with_tooltip(cell)
+                            .with_cursor(Cursor::Hand1)
+                            .with_callback({
+                                let sender = sender.clone();
+                                move |wgt| {
+                                    sender.send(wgt.text()).unwrap();
+                                }
+                            });
+                    }
                 });
-            efltk::Separator::new(prt);
-            for row in [
-                ["CE", "C", "%", "/"],
-                ["7", "8", "9", "x"],
-                ["4", "5", "6", "-"],
-                ["1", "2", "3", "+"],
-                ["0", ".", "<", "="],
-            ] {
-                efltk::Box::new(prt)
-                    .with_homogeneous(true)
-                    .with_horizontal(true)
-                    .inside(|prt| {
-                        for cell in row {
-                            efltk::Button::new(prt)
-                                .with_size(-1, 45)
-                                .with_text(cell)
-                                .with_tooltip(cell)
-                                .with_cursor(Cursor::Hand1)
-                                .with_callback({
-                                    let sender = sender.clone();
-                                    move |wgt| {
-                                        sender.send(wgt.text()).unwrap();
-                                    }
-                                });
-                        }
-                    });
-            }
-        });
+        }
+        Self {
+            outp,
+            prev,
+            oper,
+            curr,
+        }
     }
+}
+
+fn main() -> EflResult<()> {
+    Calc::run("Simple", 400, 640)
 }

@@ -19,9 +19,9 @@ moved widget references between threads should send data instead and use
 
 ## Retain callback owners
 
-Keep `Timer` and `ComponentMount` handles alive for as long as their callbacks
-should run. Dropping or stopping those handles releases the callback state.
-Widget callbacks are released when the native widget is deleted.
+Keep `Timer` handles alive for as long as their callbacks should run.
+`Component::mount` returns a `Timer`; dropping or stopping it releases the
+callback state. Widget callbacks are released when the native widget is deleted.
 
 ## Raw-pointer construction
 

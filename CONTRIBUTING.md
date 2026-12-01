@@ -24,12 +24,12 @@ The `efltk-sys` crate uses `pkg-config` and `bindgen`, so you need EFL developme
 #### Linux (Debian/Ubuntu)
 ```bash
 sudo apt-get update
-sudo apt-get install -y libefl-all-dev pkg-config clang libclang-dev
+sudo apt-get install -y lib{efl-all,,clang}-dev pkg-config clang
 ```
 
 #### Linux (Fedora)
 ```bash
-sudo dnf install -y efl-devel pkg-config clang-devel
+sudo dnf install -y {efl,clang}-devel pkg-config
 ```
 
 #### macOS

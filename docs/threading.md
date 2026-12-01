@@ -8,7 +8,8 @@ threads. Create, read, and mutate widgets on the EFL main-loop thread.
 ## Schedule work on the UI thread
 
 Use `spawn_main` to schedule a `Send + 'static` closure from a worker thread.
-The closure runs asynchronously on the EFL thread:
+It dispatches through Ecore's thread-safe main-loop mechanism, and the closure
+runs asynchronously on the EFL thread:
 
 ```rust,no_run
 use efltk::prelude::*;
