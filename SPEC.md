@@ -130,21 +130,28 @@ EFL owns widget and item allocations. Rust wrappers are non-owning handles;
 creating or dropping a wrapper does not create or delete the native object.
 Containers own child objects, and item collections own their items.
 
-`Default` creates an empty wrapper. Safe widget and item handles track native
-deletion; deleting an object or its parent, or deleting an item, invalidates all
-tracked handles to it. `is_set()` reports whether a tracked handle is still
-live. The Rust type system does not tie child lifetimes to parent lifetimes, so
-this runtime tracking is what prevents safe operations from using deleted
-objects. Raw-pointer constructors remain `unsafe` and rely on the caller to
-uphold their documented pointer-validity contract.
+`Default` creates an empty wrapper. Safe widget and item handles are pure
+pointers. Liveness is a thread-local set: `del()` removes the pointer before
+the native delete, and deletion of a parent removes each child when EFL deletes
+that child. `is_set()` is membership in the set. A missing pointer is an empty
+handle, and safe methods must not pass it to EFL. Item handles use
+`ElmObjectItem`, which is not an `Evas_Object`. Per-object Rust state is stored
+in native object data so every alias, including one built by `from_raw` or
+`parent()`, sees the same state. The Rust type system does not tie child
+lifetimes to parent lifetimes; this runtime set is what prevents safe
+operations from using deleted objects. Raw-pointer constructors remain `unsafe`
+and must be given a live pointer of the right type on the EFL thread. They
+register that pointer; they do not keep a private liveness flag.
 
 This invalidation model is implemented, documented in the memory guide, and
 covered by runtime tests for widgets and items. Keep those guarantees covered
 as destructive operations evolve.
 
 Raw-pointer constructors for widgets, items, timers, and GL API tables are
-`unsafe`. Their safety documentation must require a pointer of the right type,
-from the active EFL instance/thread, that remains valid for every use.
+`unsafe`. Widget and item constructors must receive a pointer of the matching
+native type from the active EFL thread, live at the call. Timer and GL
+constructors must remain valid for every use, because those handles are not in
+the widget live set.
 
 ## 5. Threading, callbacks, and runtime lifecycle
 

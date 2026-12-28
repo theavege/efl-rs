@@ -234,6 +234,9 @@ pub trait OrientExt: WidgetExt {
 /// Widgets implementing this trait can get and set their text content.
 pub trait TextExt: WidgetExt {
     fn text(&self) -> String {
+        if !self.is_set() {
+            return String::new();
+        }
         unsafe {
             let ptr = elm_object_part_text_get(self.as_raw(), std::ptr::null());
             match !ptr.is_null() {
@@ -325,51 +328,72 @@ pub unsafe trait WidgetExt: Sized + 'static {
     /// Wraps a raw EFL object pointer.
     ///
     /// # Safety
-    /// `obj` must be null or a live `Evas_Object` returned by EFL on the current
-    /// EFL main thread. It must remain live while this wrapper is used.
+    /// `obj` must be null or a live `Evas_Object` on the current EFL thread.
+    /// The pointer is registered in the live set. Do not pass an object that
+    /// is already being deleted.
     unsafe fn from_raw(obj: *mut Evas_Object) -> Self;
-    /// Returns `true` while this wrapper refers to a live EFL object.
+    /// Returns `true` while this handle's pointer is in the thread-local live set.
+    ///
+    /// The address may still be stored after `del()` or parent deletion. Those
+    /// operations remove it from the set first, and this method then returns
+    /// `false`. Safe methods treat that missing entry as an empty handle.
     fn is_set(&self) -> bool;
     fn show(&self) {
+        if !self.is_set() {
+            return;
+        }
         unsafe {
             evas_object_show(self.as_raw());
         };
     }
-    /// Deletes the native object and invalidates all wrappers to it.
+    /// Deletes the native object and invalidates every alias.
     ///
-    /// Deleting a parent also invalidates wrappers to its child objects.
-    /// Subsequent use of a deleted wrapper through methods that require an
-    /// object will panic or return an empty-widget error.
+    /// The pointer is removed from the live set before `evas_object_del`, so
+    /// re-entrant use from a delete callback sees an empty handle. Deleting a
+    /// parent also removes child pointers while EFL deletes those children.
     fn del(&self) {
         if !self.is_set() {
             return;
         }
-        let obj = self.as_raw();
-        unsafe {
-            evas_object_del(obj);
-        };
-        invalidate_widget(obj);
+        delete_widget(self.as_raw());
     }
     fn parent<T: WidgetExt>(&self) -> T {
+        if !self.is_set() {
+            return widget_from_efl(std::ptr::null_mut());
+        }
         widget_from_efl(unsafe { efl_parent_get(self.as_raw()) })
     }
     fn set_weight(&self, x: bool, y: bool) {
+        if !self.is_set() {
+            return;
+        }
         unsafe {
             evas_object_size_hint_weight_set(self.as_raw(), x as u8 as f64, y as u8 as f64);
         };
     }
     fn set_align(&self, x: Align, y: Align) {
+        if !self.is_set() {
+            return;
+        }
         unsafe {
             evas_object_size_hint_align_set(self.as_raw(), f64::from(x), f64::from(y));
         };
     }
     fn set_icon(&self, value: &str) {
-        crate::Icon::new(self).with_standard(value);
+        if self.is_set() {
+            crate::Icon::new(self).with_standard(value);
+        }
     }
     fn window(&self) -> crate::Window {
+        if !self.is_set() {
+            return widget_from_efl(std::ptr::null_mut());
+        }
         widget_from_efl::<crate::Window>(unsafe { elm_win_get(self.as_raw()) })
     }
     fn geometry(&self) -> (i32, i32, i32, i32) {
+        if !self.is_set() {
+            return (0, 0, 0, 0);
+        }
         let (mut x, mut y, mut w, mut h) = (0, 0, 0, 0);
         unsafe { evas_object_geometry_get(self.as_raw(), &mut x, &mut y, &mut w, &mut h) };
         (x, y, w, h)
@@ -383,6 +407,9 @@ pub unsafe trait WidgetExt: Sized + 'static {
         self
     }
     fn with_size(self, w: i32, h: i32) -> Self {
+        if !self.is_set() {
+            return self;
+        }
         unsafe {
             evas_object_size_hint_min_set(self.as_raw(), w, h);
             evas_object_size_hint_max_set(self.as_raw(), w, h);
@@ -392,6 +419,9 @@ pub unsafe trait WidgetExt: Sized + 'static {
         self
     }
     fn with_min_size(self, w: i32, h: i32) -> Self {
+        if !self.is_set() {
+            return self;
+        }
         unsafe {
             evas_object_size_hint_min_set(self.as_raw(), w, h);
             evas_object_resize(self.as_raw(), w, h);
@@ -501,10 +531,12 @@ pub unsafe trait WidgetExt: Sized + 'static {
         Ok(self)
     }
     fn focus(&self) -> bool {
-        unsafe { elm_object_focus_get(self.as_raw()) != 0 }
+        self.is_set() && unsafe { elm_object_focus_get(self.as_raw()) != 0 }
     }
     fn with_focus(self, value: bool) -> Self {
-        unsafe { elm_object_focus_set(self.as_raw(), value as Eina_Bool) };
+        if self.is_set() {
+            unsafe { elm_object_focus_set(self.as_raw(), value as Eina_Bool) };
+        }
         self
     }
     fn with_content(self, obj: &impl WidgetExt, value: &str) -> Self {
@@ -520,6 +552,9 @@ pub unsafe trait WidgetExt: Sized + 'static {
         if !self.is_set() {
             return Err(EflError::empty_widget("WidgetExt::try_set_content"));
         }
+        if !obj.is_set() {
+            return Err(EflError::empty_widget("WidgetExt::try_set_content"));
+        }
         let ctext = value.to_cstring()?;
         unsafe { elm_object_part_content_set(self.as_raw(), ctext.as_ptr(), obj.as_raw()) }
         obj.show();
@@ -530,27 +565,20 @@ pub unsafe trait WidgetExt: Sized + 'static {
         self.try_set_content(obj, value)?;
         Ok(self)
     }
-    fn content(&self, value: &str) -> Option<crate::WidgetItem> {
-        if !self.is_set() {
-            return None;
-        }
-        let ctext = value.to_cstring().ok()?;
-        let ptr = unsafe { elm_object_part_content_get(self.as_raw(), ctext.as_ptr()) };
-        match ptr.is_null() {
-            true => None,
-            false => Some(widget_item_from_efl(ptr)),
-        }
+    /// Returns whether `value` names a part that currently holds content.
+    ///
+    /// Part content is an `Evas_Object`, not an item. An empty or deleted
+    /// handle returns `false`.
+    fn content(&self, value: &str) -> bool {
+        self.try_content(value).unwrap_or(false)
     }
-    /// Gets content from a widget part, returning an error for invalid strings or an empty widget.
-    fn try_content(&self, value: &str) -> EflResult<Option<crate::WidgetItem>> {
+    /// Returns whether a part has content, or an error for an invalid part name
+    /// or an empty widget.
+    fn try_content(&self, value: &str) -> EflResult<bool> {
         if !self.is_set() {
             return Err(EflError::empty_widget("WidgetExt::try_content"));
         }
         let ctext = value.to_cstring()?;
-        let ptr = unsafe { elm_object_part_content_get(self.as_raw(), ctext.as_ptr()) };
-        Ok(match ptr.is_null() {
-            true => None,
-            false => Some(widget_item_from_efl(ptr)),
-        })
+        Ok(unsafe { !elm_object_part_content_get(self.as_raw(), ctext.as_ptr()).is_null() })
     }
 }

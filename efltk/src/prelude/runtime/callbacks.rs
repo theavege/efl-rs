@@ -289,12 +289,12 @@ pub(crate) fn install_widget_callback<T: WidgetExt + 'static, F: FnMut(T) + 'sta
     }
 }
 
-pub(crate) fn attach_item_del_cb<T>(item: *mut Evas_Object, data: *mut Callback<T>) {
+pub(crate) fn attach_item_del_cb<T>(item: *mut crate::ElmObjectItem, data: *mut Callback<T>) {
     if item.is_null() {
         unsafe { drop_boxed_callback::<T>(data as *mut c_void) };
         return;
     }
-    unsafe { elm_object_item_del_cb_set(item, Some(item_del_cb::<T>)) };
+    unsafe { elm_object_item_del_cb_set(item.cast(), Some(item_del_cb::<T>)) };
 }
 
 unsafe extern "C" fn item_del_cb<T>(
@@ -302,7 +302,7 @@ unsafe extern "C" fn item_del_cb<T>(
     widget: *mut Evas_Object,
     event_info: *mut c_void,
 ) {
-    super::liveness::invalidate_item(event_info.cast::<Evas_Object>());
+    note_item_deleted(event_info.cast::<crate::ElmObjectItem>());
     unsafe { drop_smart_cb::<T>(data, widget, event_info) };
 }
 

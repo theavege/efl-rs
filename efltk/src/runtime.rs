@@ -57,9 +57,22 @@ impl Drop for Timer {
     }
 }
 
-#[derive(Default)]
+/// Opaque Elementary item. Not an [`Evas_Object`].
+///
+/// The generated bindings often collapse `Elm_Object_Item` and `Evas_Object`
+/// because both are typedefs of `Eo`. Handles keep them distinct so an item
+/// pointer cannot be passed where an object is required.
+#[repr(C)]
+pub struct ElmObjectItem {
+    _private: [u8; 0],
+}
+
+/// Non-owning handle to an Elementary item.
+///
+/// The handle is the pointer. Liveness lives in a thread-local set, so every
+/// alias observes `del()` and parent deletion.
+#[derive(Clone, Copy, Default)]
 pub struct WidgetItem(
-    pub(crate) Option<NonNull<Evas_Object>>,
+    pub(crate) Option<NonNull<ElmObjectItem>>,
     pub(crate) PhantomData<*const ()>,
-    pub(crate) Rc<Cell<bool>>,
 );

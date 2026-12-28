@@ -1,4 +1,5 @@
 use super::*;
+use std::ffi::CStr;
 
 impl_widget!(Frame);
 
@@ -14,27 +15,53 @@ impl InputExt<bool> for Frame {
 }
 impl FrameExt for Frame {}
 
-pub struct Naviframe {
-    pub(crate) obj: Option<NonNull<Evas_Object>>,
-    pub(crate) lst: Rc<RefCell<Vec<WidgetItem>>>,
-    alive: Rc<Cell<bool>>,
+impl_widget!(Naviframe);
+
+const NAVIFRAME_ITEMS: &CStr = c"efltk.naviframe.items";
+
+fn naviframe_items(obj: *mut Evas_Object) -> *mut Vec<WidgetItem> {
+    let key = NAVIFRAME_ITEMS.as_ptr();
+    unsafe {
+        let existing = evas_object_data_get(obj, key) as *mut Vec<WidgetItem>;
+        if !existing.is_null() {
+            return existing;
+        }
+        let items = Box::into_raw(Box::new(Vec::new()));
+        evas_object_data_set(obj, key, items as *const c_void);
+        evas_object_event_callback_add(
+            obj,
+            Evas_Callback_Type_EVAS_CALLBACK_DEL,
+            Some(free_naviframe_items),
+            items as *mut c_void,
+        );
+        items
+    }
 }
 
-impl Default for Naviframe {
-    fn default() -> Self {
-        Self {
-            obj: None,
-            lst: Rc::default(),
-            alive: Rc::new(Cell::new(false)),
-        }
+unsafe extern "C" fn free_naviframe_items(
+    data: *mut c_void,
+    _evas: *mut Evas,
+    _object: *mut Evas_Object,
+    _event_info: *mut c_void,
+) {
+    if !data.is_null() {
+        drop(unsafe { Box::from_raw(data as *mut Vec<WidgetItem>) });
     }
 }
 
 impl Naviframe {
+    fn with_items<R>(&self, f: impl FnOnce(&mut Vec<WidgetItem>) -> R) -> R {
+        let items = naviframe_items(self.as_raw());
+        f(unsafe { &mut *items })
+    }
     pub fn set_top(&self, value: usize) {
-        if self.lst.borrow().len() > value {
-            self.to_top(&self.lst.borrow()[value]);
-        };
+        if !self.is_set() {
+            return;
+        }
+        let item = self.with_items(|items| items.get(value).copied());
+        if let Some(item) = item {
+            self.to_top(&item);
+        }
     }
     pub fn promote(&self) {
         if !self.is_set() {
@@ -49,29 +76,14 @@ impl Naviframe {
         if !item.is_set() {
             return;
         }
-        unsafe { elm_naviframe_item_promote(item.as_raw()) };
+        unsafe { elm_naviframe_item_promote(item.as_ffi()) };
     }
 }
 
-unsafe impl WidgetExt for Naviframe {
-    fn as_raw(&self) -> *mut Evas_Object {
-        assert!(self.is_set(), "Empty Naviframe!");
-        self.obj.expect("Empty Evas_Object!").as_ptr()
-    }
-    unsafe fn from_raw(obj: *mut Evas_Object) -> Self {
-        Self {
-            obj: NonNull::new(obj),
-            lst: Rc::default(),
-            alive: prelude::widget_liveness(obj).unwrap_or_else(|| Rc::new(Cell::new(false))),
-        }
-    }
-    fn is_set(&self) -> bool {
-        self.obj.is_some() && self.alive.get()
-    }
-}
 impl ContainerExt for Naviframe {
     fn add(&self, child: &impl WidgetExt) {
-        self.lst.borrow_mut().push(self.push(child));
+        let item = self.push(child);
+        self.with_items(|items| items.push(item));
         child.show();
     }
 }
@@ -81,9 +93,10 @@ impl_widget!(Panes);
 
 impl ContainerExt for Panes {
     fn add(&self, child: &impl WidgetExt) {
-        match self.content("left") {
-            None => self.set_content(child, "left"),
-            _ => self.set_content(child, "right"),
+        if self.content("left") {
+            self.set_content(child, "right");
+        } else {
+            self.set_content(child, "left");
         }
         child.show();
     }
@@ -98,15 +111,11 @@ impl OrientExt for Panes {
 impl PanesExt for Panes {}
 
 #[derive(Clone)]
-pub struct Popup(
-    Option<NonNull<Evas_Object>>,
-    PhantomData<*const ()>,
-    Rc<Cell<bool>>,
-);
+pub struct Popup(Option<NonNull<Evas_Object>>, PhantomData<*const ()>);
 
 impl Default for Popup {
     fn default() -> Self {
-        Self(None, PhantomData, Rc::new(Cell::new(false)))
+        Self(None, PhantomData)
     }
 }
 
@@ -116,14 +125,13 @@ unsafe impl WidgetExt for Popup {
         self.0.expect("Empty Evas_Object!").as_ptr()
     }
     unsafe fn from_raw(obj: *mut Evas_Object) -> Self {
-        Self(
-            NonNull::new(obj),
-            PhantomData,
-            prelude::widget_liveness(obj).unwrap_or_else(|| Rc::new(Cell::new(false))),
-        )
+        track_widget(obj);
+        Self(NonNull::new(obj), PhantomData)
     }
     fn is_set(&self) -> bool {
-        self.0.is_some() && self.2.get()
+        self.0
+            .map(|ptr| widget_is_live(ptr.as_ptr()))
+            .unwrap_or(false)
     }
 }
 impl PopupExt for Popup {}
@@ -196,9 +204,10 @@ impl GridExt for Grid {}
 impl_widget!(Flip);
 impl ContainerExt for Flip {
     fn add(&self, child: &impl WidgetExt) {
-        match self.content("front") {
-            None => self.set_content(child, "front"),
-            _ => self.set_content(child, "back"),
+        if self.content("front") {
+            self.set_content(child, "back");
+        } else {
+            self.set_content(child, "front");
         }
         child.show();
     }

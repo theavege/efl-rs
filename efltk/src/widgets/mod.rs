@@ -1,21 +1,17 @@
-use crate::{WidgetItem, prelude, prelude::*};
+use crate::{WidgetItem, prelude::*};
 use efltk_sys::*;
-use std::{
-    cell::{Cell, RefCell},
-    ffi::c_void,
-    marker::PhantomData,
-    ptr::NonNull,
-    rc::Rc,
-};
+use std::{ffi::c_void, marker::PhantomData, ptr::NonNull};
 
 macro_rules! impl_widget {
     ($name:ident) => {
-        /// EFL object wrapper. Not `Send`/`Sync`: the widget lives on the EFL main thread.
-        pub struct $name(Option<std::ptr::NonNull<Evas_Object>>, Rc<Cell<bool>>);
+        /// EFL object wrapper. The handle is the pointer; liveness is a thread-local set.
+        ///
+        /// Not `Send`/`Sync`: the widget lives on the EFL main thread.
+        pub struct $name(Option<NonNull<Evas_Object>>, PhantomData<*const ()>);
 
         impl Default for $name {
             fn default() -> Self {
-                Self(None, Rc::new(Cell::new(false)))
+                Self(None, PhantomData)
             }
         }
 
@@ -28,13 +24,14 @@ macro_rules! impl_widget {
             }
 
             unsafe fn from_raw(obj: *mut Evas_Object) -> Self {
-                let alive = crate::prelude::widget_liveness(obj)
-                    .unwrap_or_else(|| Rc::new(Cell::new(false)));
-                Self(std::ptr::NonNull::new(obj), alive)
+                track_widget(obj);
+                Self(NonNull::new(obj), PhantomData)
             }
 
             fn is_set(&self) -> bool {
-                self.0.is_some() && self.1.get()
+                self.0
+                    .map(|ptr| widget_is_live(ptr.as_ptr()))
+                    .unwrap_or(false)
             }
         }
     };

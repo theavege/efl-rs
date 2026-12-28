@@ -780,8 +780,6 @@ mod naviframe_tests {
     #[test]
     fn test_naviframe_default() {
         let nav = Naviframe::default();
-        assert!(nav.obj.is_none());
-        assert_eq!(nav.lst.borrow().len(), 0);
         assert!(!nav.is_set());
     }
 
@@ -789,7 +787,7 @@ mod naviframe_tests {
     fn test_naviframe_set_top_empty() {
         let nav = Naviframe::default();
         nav.set_top(0);
-        assert_eq!(nav.lst.borrow().len(), 0);
+        assert!(!nav.is_set());
     }
 
     #[test]
@@ -893,8 +891,8 @@ mod panes_tests {
     #[test]
     fn test_panes_content_parts() {
         let panes = Panes::default();
-        assert!(panes.content("left").is_none());
-        assert!(panes.content("right").is_none());
+        assert!(!panes.content("left"));
+        assert!(!panes.content("right"));
     }
 }
 

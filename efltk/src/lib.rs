@@ -9,5 +9,5 @@ mod widgets;
 
 pub use error::{CStringExt, EflError, EflResult};
 pub(crate) use runtime::TimerState;
-pub use runtime::{Timer, WidgetItem};
+pub use runtime::{ElmObjectItem, Timer, WidgetItem};
 pub use widgets::*;

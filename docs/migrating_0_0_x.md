@@ -27,7 +27,10 @@ callback state. Widget callbacks are released when the native widget is deleted.
 
 Raw-pointer constructors are `unsafe`. Existing integrations using `from_raw`
 need an explicit safety argument that the pointer is valid, has the expected
-EFL type, and is used only on the EFL main thread.
+EFL type, and is used only on the EFL main thread. `WidgetItem::from_raw` and
+`WidgetItem::as_raw` take `*mut ElmObjectItem`, not `*mut Evas_Object`. Widget
+`content` reports whether a part has content (`bool`); it does not return an
+item.
 
 ## Verify selector behavior
 

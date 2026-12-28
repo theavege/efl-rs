@@ -23,14 +23,14 @@ impl InputExt<i32> for Menu {
         if !selected.is_set() {
             return -1;
         }
-        unsafe { elm_menu_item_index_get(selected.as_raw()) as i32 }
+        unsafe { elm_menu_item_index_get(selected.as_ffi()) as i32 }
     }
     fn set_value(&self, value: i32) {
         if !self.is_set() {
             return;
         }
         if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_raw();
+            let mut temp = self.first().as_ffi();
             for _ in 0..value {
                 if temp.is_null() {
                     return;
@@ -63,7 +63,7 @@ impl SelectorExt for Menu {
         let mut temp = self.first();
         while temp.is_set() {
             count += 1;
-            temp = widget_item_from_efl(unsafe { elm_menu_item_next_get(temp.as_raw()) });
+            temp = widget_item_from_efl(unsafe { elm_menu_item_next_get(temp.as_ffi()) });
         }
         count
     }
@@ -73,7 +73,7 @@ impl SelectorExt for Menu {
         }
         let mut temp = self.first();
         while temp.is_set() {
-            let next = widget_item_from_efl(unsafe { elm_menu_item_next_get(temp.as_raw()) });
+            let next = widget_item_from_efl(unsafe { elm_menu_item_next_get(temp.as_ffi()) });
             temp.del();
             temp = next;
         }
@@ -108,9 +108,9 @@ impl InputExt<i32> for List {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_raw();
+        let selected_ptr = selected.as_ffi();
         let mut count = 0;
-        let mut temp = self.first().as_raw();
+        let mut temp = self.first().as_ffi();
         while !temp.is_null() && temp != selected_ptr {
             count += 1;
             temp = unsafe { elm_list_item_next(temp) };
@@ -122,7 +122,7 @@ impl InputExt<i32> for List {
             return;
         }
         if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_raw();
+            let mut temp = self.first().as_ffi();
             for _ in 0..value {
                 if temp.is_null() {
                     return;
@@ -154,7 +154,7 @@ impl SelectorExt for List {
         let mut temp = self.first();
         while temp.is_set() {
             count += 1;
-            temp = widget_item_from_efl(unsafe { elm_list_item_next(temp.as_raw()) });
+            temp = widget_item_from_efl(unsafe { elm_list_item_next(temp.as_ffi()) });
         }
         count
     }
@@ -185,7 +185,7 @@ impl InputExt<i32> for SegmentControl {
         if !selected.is_set() {
             return -1;
         }
-        unsafe { elm_segment_control_item_index_get(selected.as_raw()) as i32 }
+        unsafe { elm_segment_control_item_index_get(selected.as_ffi()) as i32 }
     }
     fn set_value(&self, value: i32) {
         if !self.is_set() {
@@ -228,11 +228,12 @@ impl SelectorExt for SegmentControl {
             return;
         }
         while self.length() > 0 {
-            let item = unsafe { elm_segment_control_item_get(self.as_raw(), 0) };
-            if item.is_null() {
+            let item =
+                widget_item_from_efl(unsafe { elm_segment_control_item_get(self.as_raw(), 0) });
+            if !item.is_set() {
                 break;
             }
-            unsafe { elm_object_item_del(item) };
+            item.del();
         }
     }
 }
@@ -263,9 +264,9 @@ impl InputExt<i32> for Diskselector {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_raw();
+        let selected_ptr = selected.as_ffi();
         let mut count = 0;
-        let mut temp = self.first().as_raw();
+        let mut temp = self.first().as_ffi();
         while !temp.is_null() && temp != selected_ptr {
             count += 1;
             temp = unsafe { elm_diskselector_item_next_get(temp) };
@@ -277,7 +278,7 @@ impl InputExt<i32> for Diskselector {
             return;
         }
         if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_raw();
+            let mut temp = self.first().as_ffi();
             for _ in 0..value {
                 if temp.is_null() {
                     return;
@@ -317,7 +318,7 @@ impl SelectorExt for Diskselector {
         let mut temp = self.first();
         while temp.is_set() {
             count += 1;
-            temp = widget_item_from_efl(unsafe { elm_diskselector_item_next_get(temp.as_raw()) });
+            temp = widget_item_from_efl(unsafe { elm_diskselector_item_next_get(temp.as_ffi()) });
         }
         count
     }
@@ -355,9 +356,9 @@ impl InputExt<i32> for Toolbar {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_raw();
+        let selected_ptr = selected.as_ffi();
         let mut count = 0;
-        let mut temp = self.first().as_raw();
+        let mut temp = self.first().as_ffi();
         while !temp.is_null() && temp != selected_ptr {
             count += 1;
             temp = unsafe { elm_toolbar_item_next_get(temp) };
@@ -369,7 +370,7 @@ impl InputExt<i32> for Toolbar {
             return;
         }
         if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_raw();
+            let mut temp = self.first().as_ffi();
             for _ in 0..value {
                 if temp.is_null() {
                     return;
@@ -412,11 +413,11 @@ impl SelectorExt for Toolbar {
             return;
         }
         loop {
-            let item = unsafe { elm_toolbar_first_item_get(self.as_raw()) };
-            if item.is_null() {
+            let item = widget_item_from_efl(unsafe { elm_toolbar_first_item_get(self.as_raw()) });
+            if !item.is_set() {
                 break;
             }
-            unsafe { elm_object_item_del(item) };
+            item.del();
         }
     }
 }
