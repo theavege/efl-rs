@@ -263,47 +263,18 @@ pub trait TextExt: WidgetExt {
     }
 }
 
-/// Trait for widgets that have an input value.
+/// Trait for widgets that edit a value of type `T`.
 ///
-/// Widgets implementing this trait can get and set their value.
+/// Only widgets whose native state is that value implement this trait.
+/// `Button` and `Frame` do not: disabled and collapsed are not input values.
+/// Callbacks live on [`WidgetExt`], so a widget does not need a value to
+/// observe signals.
 pub trait InputExt<T>: WidgetExt {
     fn value(&self) -> T;
     fn set_value(&self, value: T);
     fn with_value(self, value: T) -> Self {
         self.set_value(value);
         self
-    }
-    fn with_callback<F: FnMut(Self) + 'static>(self, func: F) -> Self {
-        self.set_callback(Signal::Changed, func);
-        self
-    }
-    fn with_signal<F: FnMut(Self) + 'static>(self, sign: Signal, func: F) -> Self {
-        self.set_callback(sign, func);
-        self
-    }
-    fn set_callback<F: FnMut(Self) + 'static>(&self, sign: Signal, func: F) {
-        if !self.is_set() {
-            return;
-        }
-        install_widget_callback::<Self, F>(self.as_raw(), sign, func);
-    }
-    fn call_signal(&self, sign: Signal) {
-        self.try_call_signal(sign)
-            .unwrap_or_else(|err| panic!("{err}"));
-    }
-    /// Calls a signal on the widget, returning an error for an empty widget.
-    fn try_call_signal(&self, sign: Signal) -> EflResult<()> {
-        if !self.is_set() {
-            return Err(EflError::empty_widget("InputExt::try_call_signal"));
-        }
-        let event = sign.as_ref().to_cstring()?;
-        unsafe {
-            evas_object_smart_callback_call(self.as_raw(), event.as_ptr(), std::ptr::null_mut());
-        }
-        Ok(())
-    }
-    fn do_callback(&self) {
-        self.call_signal(Signal::Changed);
     }
 }
 
@@ -356,6 +327,38 @@ pub unsafe trait WidgetExt: Sized + 'static {
             return;
         }
         delete_widget(self.as_raw());
+    }
+    fn with_callback<F: FnMut(Self) + 'static>(self, func: F) -> Self {
+        self.set_callback(Signal::Changed, func);
+        self
+    }
+    fn with_signal<F: FnMut(Self) + 'static>(self, sign: Signal, func: F) -> Self {
+        self.set_callback(sign, func);
+        self
+    }
+    fn set_callback<F: FnMut(Self) + 'static>(&self, sign: Signal, func: F) {
+        if !self.is_set() {
+            return;
+        }
+        install_widget_callback::<Self, F>(self.as_raw(), sign, func);
+    }
+    fn call_signal(&self, sign: Signal) {
+        self.try_call_signal(sign)
+            .unwrap_or_else(|err| panic!("{err}"));
+    }
+    /// Emits a signal, returning an error for an empty or deleted widget.
+    fn try_call_signal(&self, sign: Signal) -> EflResult<()> {
+        if !self.is_set() {
+            return Err(EflError::empty_widget("WidgetExt::try_call_signal"));
+        }
+        let event = sign.as_ref().to_cstring()?;
+        unsafe {
+            evas_object_smart_callback_call(self.as_raw(), event.as_ptr(), std::ptr::null_mut());
+        }
+        Ok(())
+    }
+    fn do_callback(&self) {
+        self.call_signal(Signal::Changed);
     }
     fn parent<T: WidgetExt>(&self) -> T {
         if !self.is_set() {

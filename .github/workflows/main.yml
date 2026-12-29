@@ -7,9 +7,11 @@ on:
   pull_request:
     branches:
       - main
+      - beta/1
   push:
     branches:
       - main
+      - beta/1
 
 jobs:
   make:

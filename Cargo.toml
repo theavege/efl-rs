@@ -10,4 +10,3 @@ members = [
 strip = true
 opt-level = "z"
 lto = true
-panic = "abort"

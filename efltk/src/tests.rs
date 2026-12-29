@@ -214,9 +214,7 @@ mod widget_tests {
         fn requires_input_ext_string<T: InputExt<String>>(_: &T) {}
         fn requires_input_ext_color<T: InputExt<(i32, i32, i32, i32)>>(_: &T) {}
 
-        requires_input_ext_bool(&Button::default());
         requires_input_ext_bool(&Check::default());
-        requires_input_ext_bool(&Frame::default());
 
         requires_input_ext_i32(&List::default());
         requires_input_ext_i32(&Menu::default());
@@ -288,6 +286,8 @@ mod widget_tests {
         requires_file_entry_ext(&FileEntry::default());
         requires_file_sel_ext(&FileSelector::default());
         requires_frame_ext(&Frame::default());
+        assert!(!Frame::default().collapsed());
+        Frame::default().set_collapsed(true);
         requires_icon_ext(&Icon::default());
         requires_image_ext(&Image::default());
         requires_label_ext(&Label::default());

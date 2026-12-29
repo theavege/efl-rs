@@ -1,5 +1,56 @@
 use super::*;
 
+fn item_index(
+    selected: *mut Evas_Object,
+    mut cursor: *mut Evas_Object,
+    mut next: impl FnMut(*mut Evas_Object) -> *mut Evas_Object,
+) -> i32 {
+    if selected.is_null() {
+        return -1;
+    }
+    let mut count = 0;
+    while !cursor.is_null() && cursor != selected {
+        count += 1;
+        cursor = next(cursor);
+    }
+    if cursor.is_null() { -1 } else { count }
+}
+
+fn select_nth(
+    value: i32,
+    length: u32,
+    cursor: impl FnOnce() -> *mut Evas_Object,
+    mut next: impl FnMut(*mut Evas_Object) -> *mut Evas_Object,
+    mut select: impl FnMut(*mut Evas_Object),
+) {
+    if value < 0 || length <= value as u32 {
+        return;
+    }
+    let mut cursor = cursor();
+    for _ in 0..value {
+        if cursor.is_null() {
+            return;
+        }
+        cursor = next(cursor);
+    }
+    if !cursor.is_null() {
+        select(cursor);
+    }
+}
+
+fn count_chain(
+    mut cursor: WidgetItem,
+    mut next: impl FnMut(*mut Evas_Object) -> *mut Evas_Object,
+) -> u32 {
+    let mut count = 0;
+    while cursor.is_set() {
+        count += 1;
+        let current = cursor.as_ffi();
+        cursor = widget_item_from_efl(next(current));
+    }
+    count
+}
+
 impl_widget!(Menu);
 
 impl Menu {
@@ -29,18 +80,13 @@ impl InputExt<i32> for Menu {
         if !self.is_set() {
             return;
         }
-        if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_ffi();
-            for _ in 0..value {
-                if temp.is_null() {
-                    return;
-                }
-                temp = unsafe { elm_menu_item_next_get(temp) };
-            }
-            if !temp.is_null() {
-                unsafe { elm_menu_item_selected_set(temp, true as Eina_Bool) }
-            }
-        }
+        select_nth(
+            value,
+            self.length(),
+            || self.first().as_ffi(),
+            |item| unsafe { elm_menu_item_next_get(item) },
+            |item| unsafe { elm_menu_item_selected_set(item, true as Eina_Bool) },
+        );
     }
 }
 
@@ -59,13 +105,7 @@ impl SelectorExt for Menu {
         if !self.is_set() {
             return 0;
         }
-        let mut count = 0;
-        let mut temp = self.first();
-        while temp.is_set() {
-            count += 1;
-            temp = widget_item_from_efl(unsafe { elm_menu_item_next_get(temp.as_ffi()) });
-        }
-        count
+        count_chain(self.first(), |item| unsafe { elm_menu_item_next_get(item) })
     }
     fn clear(&self) {
         if !self.is_set() {
@@ -108,31 +148,21 @@ impl InputExt<i32> for List {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_ffi();
-        let mut count = 0;
-        let mut temp = self.first().as_ffi();
-        while !temp.is_null() && temp != selected_ptr {
-            count += 1;
-            temp = unsafe { elm_list_item_next(temp) };
-        }
-        if temp.is_null() { -1 } else { count }
+        item_index(selected.as_ffi(), self.first().as_ffi(), |item| unsafe {
+            elm_list_item_next(item)
+        })
     }
     fn set_value(&self, value: i32) {
         if !self.is_set() {
             return;
         }
-        if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_ffi();
-            for _ in 0..value {
-                if temp.is_null() {
-                    return;
-                }
-                temp = unsafe { elm_list_item_next(temp) };
-            }
-            if !temp.is_null() {
-                unsafe { elm_list_item_selected_set(temp, true as Eina_Bool) }
-            }
-        }
+        select_nth(
+            value,
+            self.length(),
+            || self.first().as_ffi(),
+            |item| unsafe { elm_list_item_next(item) },
+            |item| unsafe { elm_list_item_selected_set(item, true as Eina_Bool) },
+        );
     }
 }
 impl SelectorExt for List {
@@ -150,13 +180,7 @@ impl SelectorExt for List {
         if !self.is_set() {
             return 0;
         }
-        let mut count = 0;
-        let mut temp = self.first();
-        while temp.is_set() {
-            count += 1;
-            temp = widget_item_from_efl(unsafe { elm_list_item_next(temp.as_ffi()) });
-        }
-        count
+        count_chain(self.first(), |item| unsafe { elm_list_item_next(item) })
     }
     fn clear(&self) {
         if !self.is_set() {
@@ -264,31 +288,21 @@ impl InputExt<i32> for Diskselector {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_ffi();
-        let mut count = 0;
-        let mut temp = self.first().as_ffi();
-        while !temp.is_null() && temp != selected_ptr {
-            count += 1;
-            temp = unsafe { elm_diskselector_item_next_get(temp) };
-        }
-        if temp.is_null() { -1 } else { count }
+        item_index(selected.as_ffi(), self.first().as_ffi(), |item| unsafe {
+            elm_diskselector_item_next_get(item)
+        })
     }
     fn set_value(&self, value: i32) {
         if !self.is_set() {
             return;
         }
-        if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_ffi();
-            for _ in 0..value {
-                if temp.is_null() {
-                    return;
-                }
-                temp = unsafe { elm_diskselector_item_next_get(temp) };
-            }
-            if !temp.is_null() {
-                unsafe { elm_diskselector_item_selected_set(temp, true as Eina_Bool) };
-            }
-        }
+        select_nth(
+            value,
+            self.length(),
+            || self.first().as_ffi(),
+            |item| unsafe { elm_diskselector_item_next_get(item) },
+            |item| unsafe { elm_diskselector_item_selected_set(item, true as Eina_Bool) },
+        );
     }
 }
 impl SelectorExt for Diskselector {
@@ -314,13 +328,9 @@ impl SelectorExt for Diskselector {
         if !self.is_set() {
             return 0;
         }
-        let mut count = 0;
-        let mut temp = self.first();
-        while temp.is_set() {
-            count += 1;
-            temp = widget_item_from_efl(unsafe { elm_diskselector_item_next_get(temp.as_ffi()) });
-        }
-        count
+        count_chain(self.first(), |item| unsafe {
+            elm_diskselector_item_next_get(item)
+        })
     }
     fn clear(&self) {
         if self.is_set() {
@@ -356,31 +366,21 @@ impl InputExt<i32> for Toolbar {
         if !selected.is_set() {
             return -1;
         }
-        let selected_ptr = selected.as_ffi();
-        let mut count = 0;
-        let mut temp = self.first().as_ffi();
-        while !temp.is_null() && temp != selected_ptr {
-            count += 1;
-            temp = unsafe { elm_toolbar_item_next_get(temp) };
-        }
-        if temp.is_null() { -1 } else { count }
+        item_index(selected.as_ffi(), self.first().as_ffi(), |item| unsafe {
+            elm_toolbar_item_next_get(item)
+        })
     }
     fn set_value(&self, value: i32) {
         if !self.is_set() {
             return;
         }
-        if (0..self.length()).contains(&(value as u32)) {
-            let mut temp = self.first().as_ffi();
-            for _ in 0..value {
-                if temp.is_null() {
-                    return;
-                }
-                temp = unsafe { elm_toolbar_item_next_get(temp) };
-            }
-            if !temp.is_null() {
-                unsafe { elm_toolbar_item_selected_set(temp, true as Eina_Bool) };
-            }
-        }
+        select_nth(
+            value,
+            self.length(),
+            || self.first().as_ffi(),
+            |item| unsafe { elm_toolbar_item_next_get(item) },
+            |item| unsafe { elm_toolbar_item_selected_set(item, true as Eina_Bool) },
+        );
     }
 }
 impl SelectorExt for Toolbar {
@@ -563,31 +563,23 @@ impl InputExt<i32> for Multibuttonentry {
             return -1;
         }
         let selected = unsafe { elm_multibuttonentry_selected_item_get(self.as_raw()) };
-        if selected.is_null() {
-            return -1;
-        }
-        let mut count = 0;
-        let mut temp = unsafe { elm_multibuttonentry_first_item_get(self.as_raw()) };
-        while !temp.is_null() && temp != selected {
-            count += 1;
-            temp = unsafe { elm_multibuttonentry_item_next_get(temp) };
-        }
-        if temp.is_null() { -1 } else { count }
+        let first = unsafe { elm_multibuttonentry_first_item_get(self.as_raw()) };
+        item_index(selected, first, |item| unsafe {
+            elm_multibuttonentry_item_next_get(item)
+        })
     }
     fn set_value(&self, value: i32) {
-        if !self.is_set() || value < 0 {
+        if !self.is_set() {
             return;
         }
-        let mut temp = unsafe { elm_multibuttonentry_first_item_get(self.as_raw()) };
-        for _ in 0..value {
-            if temp.is_null() {
-                return;
-            }
-            temp = unsafe { elm_multibuttonentry_item_next_get(temp) };
-        }
-        if !temp.is_null() {
-            unsafe { elm_multibuttonentry_item_selected_set(temp, true as Eina_Bool) };
-        }
+        let first = unsafe { elm_multibuttonentry_first_item_get(self.as_raw()) };
+        select_nth(
+            value,
+            self.length(),
+            || first,
+            |item| unsafe { elm_multibuttonentry_item_next_get(item) },
+            |item| unsafe { elm_multibuttonentry_item_selected_set(item, true as Eina_Bool) },
+        );
     }
 }
 impl SelectorExt for Multibuttonentry {
@@ -689,3 +681,80 @@ impl SelectorExt for Combobox {
     }
 }
 impl ComboboxExt for Combobox {}
+
+#[cfg(test)]
+mod selector_index_tests {
+    use super::*;
+
+    fn chain(items: &[*mut Evas_Object]) -> impl FnMut(*mut Evas_Object) -> *mut Evas_Object + '_ {
+        move |cursor| {
+            items
+                .iter()
+                .position(|item| *item == cursor)
+                .and_then(|index| items.get(index + 1).copied())
+                .unwrap_or(std::ptr::null_mut())
+        }
+    }
+
+    #[test]
+    fn index_of_walks_until_the_selected_pointer() {
+        let a = 1usize as *mut Evas_Object;
+        let b = 2usize as *mut Evas_Object;
+        let c = 3usize as *mut Evas_Object;
+        let items = [a, b, c];
+        assert_eq!(item_index(b, a, chain(&items)), 1);
+        assert_eq!(item_index(std::ptr::null_mut(), a, chain(&items)), -1);
+        assert_eq!(item_index(9usize as *mut Evas_Object, a, chain(&items)), -1);
+    }
+
+    #[test]
+    fn select_nth_rejects_negative_and_past_the_end() {
+        let a = 1usize as *mut Evas_Object;
+        let mut chosen = None;
+        select_nth(
+            -1,
+            1,
+            || a,
+            |_| std::ptr::null_mut(),
+            |item| chosen = Some(item),
+        );
+        assert!(chosen.is_none());
+        select_nth(
+            0,
+            1,
+            || a,
+            |_| std::ptr::null_mut(),
+            |item| chosen = Some(item),
+        );
+        assert_eq!(chosen, Some(a));
+        chosen = None;
+        select_nth(
+            1,
+            1,
+            || a,
+            |_| std::ptr::null_mut(),
+            |item| chosen = Some(item),
+        );
+        assert!(chosen.is_none());
+        let mut fetched = false;
+        select_nth(
+            3,
+            1,
+            || {
+                fetched = true;
+                a
+            },
+            |_| std::ptr::null_mut(),
+            |_| {},
+        );
+        assert!(!fetched);
+    }
+
+    #[test]
+    fn count_chain_on_an_empty_handle_is_zero() {
+        assert_eq!(
+            count_chain(WidgetItem::default(), |_| std::ptr::null_mut()),
+            0
+        );
+    }
+}

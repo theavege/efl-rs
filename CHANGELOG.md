@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Component::mount` returns a `Timer` that stops its event timer when dropped; `run_with_guard` keeps application guards alive through the EFL loop and drops them before shutdown
 
 ### Changed
+- Widget callbacks (`with_callback`, `with_signal`, `do_callback`) live on `WidgetExt`. `Button` is no longer `InputExt<bool>` (`set_value` was `set_disabled`). `Frame` collapse is `FrameExt::collapsed` / `set_collapsed`, not `InputExt<bool>`
+- `Component::mount` stops polling when its parent widget is deleted. `handle`'s `bool` means "call `update`"
+- Workspace release builds no longer set `panic = "abort"`, so callback `catch_unwind` still works in release
+- CI also runs on `beta/1`
 - Raw EFL pointer constructors for widgets, widget items, timers, and GL API tables are now `unsafe` and document their pointer lifetime requirements
 
 ### Fixed

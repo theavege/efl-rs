@@ -180,14 +180,6 @@ impl RangerExt for Spinner {
 impl_widget!(Button);
 
 impl TextExt for Button {}
-impl InputExt<bool> for Button {
-    fn value(&self) -> bool {
-        self.disabled()
-    }
-    fn set_value(&self, value: bool) {
-        self.set_disabled(value);
-    }
-}
 impl ButtonExt for Button {}
 
 impl_widget!(Check);

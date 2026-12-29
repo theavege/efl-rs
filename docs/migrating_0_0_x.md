@@ -32,6 +32,17 @@ EFL type, and is used only on the EFL main thread. `WidgetItem::from_raw` and
 `content` reports whether a part has content (`bool`); it does not return an
 item.
 
+## Button and frame values
+
+`Button` is not an `InputExt<bool>`. `set_value(true)` used to disable the
+button; call `set_disabled` instead. `Frame` collapse is `collapsed` /
+`set_collapsed` / `with_collapsed`, not `value` / `set_value`. Callbacks
+(`with_callback`, `with_signal`, `do_callback`) are on `WidgetExt`, so buttons
+and frames still take them.
+
+`Component::mount`'s timer stops when its parent widget is deleted. `handle`
+returns `true` to request `update`.
+
 ## Verify selector behavior
 
 Use `length()` for item counts and the corrected `clear()` implementations for

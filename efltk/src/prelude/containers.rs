@@ -157,7 +157,7 @@ pub trait ScrollerExt: ContainerExt {
 /// Trait for frame widgets.
 ///
 /// Provides methods for creating and configuring frame widgets.
-pub trait FrameExt: InputExt<bool> + ContainerExt {
+pub trait FrameExt: ContainerExt {
     fn new(parent: &impl ContainerExt) -> Self {
         let prt = crate::Box::new(parent).with_horizontal(true);
         let elm = widget_from_efl::<Self>(unsafe { elm_frame_add(prt.as_raw()) })
@@ -165,6 +165,25 @@ pub trait FrameExt: InputExt<bool> + ContainerExt {
             .with_signal(Signal::Clicked, |wgt| wgt.call_signal(Signal::Changed));
         prt.add(&elm);
         elm
+    }
+    /// Returns whether the frame content is collapsed.
+    ///
+    /// An empty or deleted handle returns `false`.
+    fn collapsed(&self) -> bool {
+        if !self.is_set() {
+            return false;
+        }
+        unsafe { elm_frame_collapse_get(self.as_raw()) != 0 }
+    }
+    fn set_collapsed(&self, value: bool) {
+        if !self.is_set() {
+            return;
+        }
+        unsafe { elm_frame_collapse_set(self.as_raw(), value as Eina_Bool) };
+    }
+    fn with_collapsed(self, value: bool) -> Self {
+        self.set_collapsed(value);
+        self
     }
 }
 

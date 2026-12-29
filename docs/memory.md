@@ -31,7 +31,9 @@ is released after the active callback returns. A `Timer` owns its callback;
 `del()` or dropping the timer stops it and releases the closure. If a timer
 callback returns `false`, its closure is released when the timer stops.
 `Component::mount` returns a `Timer`; keep it alive while the component should
-process events.
+process events. Dropping it stops the poll. Deleting the parent widget also
+stops it: the next tick sees the parent missing from the live set, returns
+`false`, and drops the view before another `update`.
 
 `WidgetItem` values are handles into their parent widget's item collection. The
 parent owns the underlying item; removing the item or deleting the parent

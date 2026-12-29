@@ -5,14 +5,6 @@ impl_widget!(Frame);
 
 impl ContainerExt for Frame {}
 impl TextExt for Frame {}
-impl InputExt<bool> for Frame {
-    fn value(&self) -> bool {
-        unsafe { elm_frame_collapse_get(self.as_raw()) != 0 }
-    }
-    fn set_value(&self, value: bool) {
-        unsafe { elm_frame_collapse_set(self.as_raw(), value as Eina_Bool) };
-    }
-}
 impl FrameExt for Frame {}
 
 impl_widget!(Naviframe);

@@ -92,9 +92,11 @@ Concrete widget types (`Window`, `Button`, `Label`, containers, selectors, and
 others) are lightweight handles over EFL objects. The prelude groups shared
 capabilities into traits such as:
 
-- `WidgetExt`: common object operations and access to raw pointers.
+- `WidgetExt`: common object operations, signals, and access to raw pointers.
 - `ContainerExt`: adding and managing child content.
-- `TextExt` and `InputExt<T>`: text and value access.
+- `TextExt` and `InputExt<T>`: text, and a value only when the widget edits one.
+  `Button` and `Frame` are not `InputExt`: disabled and collapsed stay on
+  `WidgetExt::set_disabled` and `FrameExt::set_collapsed`.
 - `OrientExt`, `RangerExt`, and `SelectorExt`: shared widget behavior.
 - Widget-specific extension traits: creation and functionality unique to a
   particular widget.
@@ -106,11 +108,13 @@ should use consistent `try_add`, `length`, and `clear` behavior.
 
 ### Features
 
-The `web`, `map`, `video`, and `photocam` Cargo features gate their associated
-widget wrappers. They are enabled by default today; `--no-default-features`
-selects the core API. Feature flags must remain additive: enabling or disabling
-one optional widget group must not silently change the behavior of unrelated
-widgets. CI should compile both the minimal and all-feature configurations.
+The `web`, `map`, `video`, `photocam`, and `game` Cargo features cfg-gate their
+Rust wrappers. They are enabled by default today except `game`;
+`--no-default-features` selects the core API. These flags do not change what
+`efltk-sys` generates or links: Elementary is still bound as a whole. Feature
+flags must remain additive: enabling or disabling one optional widget group
+must not silently change the behavior of unrelated widgets. CI should compile
+both the minimal and all-feature configurations.
 
 ### Error handling
 
@@ -184,9 +188,13 @@ an `extern "C"` callback boundary; current callback trampolines use
 - `Timer::del()` stops the native timer and releases its callback. Timer
   creation failure must also release the callback allocation.
 - `Component::mount` creates the component view and polls its event channel on
-  the EFL loop. It returns a `Timer`; callers must retain it for the component's
-  active lifetime and stop it before deleting its parent.
-  `Component::run` owns its top-level mount through shutdown.
+  the EFL loop. It returns a `Timer`; callers keep it alive while the component
+  should run. The timer stops when dropped and also stops itself when the
+  parent widget leaves the live set, so parent deletion does not keep polling
+  child handles. `handle` returns `true` when that tick should call `update`.
+  If EFL cannot create the timer, `mount` returns an empty timer after the
+  view has been built. `Component::run` owns its top-level mount through
+  shutdown.
 
 `run_with_guard` checks the return value of `elm_init` and returns an error if
 initialization fails. Since `run` delegates to it, initialization failures are
@@ -202,18 +210,17 @@ A component separates four roles:
 - `update`: reflects changed model state into existing widgets.
 
 `mount` builds the view, applies initial state, then periodically drains queued
-events and calls `update` when `handle` reports that rendering is needed. The
-mount handle is the owner of this polling lifetime. Current behavior polls each
-component's channel on a 160 ms Ecore timer, including when no events are
-queued; the cost and latency of that policy should be measured before scaling
-it to large numbers of mounted components.
+events and calls `update` when `handle` reports that rendering is needed
+(`true` from any event in the tick). The mount handle is the owner of this
+polling lifetime. Current behavior polls each component's channel on a 160 ms
+Ecore timer, including when no events are queued; the cost and latency of that
+policy should be measured before scaling it to large numbers of mounted
+components. If the parent is no longer in the live set, the timer callback
+returns `false` and releases the view before the next `update`.
 
-Before 0.1.0, document the meaning of the `bool` returned by `handle`, define
-how a component reports mount or timer creation failure, and ensure parent
-widget removal stops polling before child handles become invalid. Avoid adding
-new framework abstractions until those lifecycle guarantees are clear. `State`
-currently must implement `Default`; decide whether a `mount_with(initial_state)`
-entry point is needed for restored or caller-supplied state.
+`State` must implement `Default`. A `mount_with(initial_state)` entry point is
+not required for 0.1.0. Do not add further framework abstractions until the
+160 ms poll has a measured replacement.
 
 ## 7. Build, platform, and configuration support
 

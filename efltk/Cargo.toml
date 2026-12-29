@@ -16,6 +16,8 @@ readme = "../README.md"
 efltk-sys = { path = "../efltk-sys", version = "=0.0.9" }
 
 [features]
+# These flags only cfg-gate the Rust wrappers. efltk-sys still binds and links
+# all of Elementary, so they do not change the native build.
 default = ["web", "map", "video", "photocam"]
 web = []
 map = []

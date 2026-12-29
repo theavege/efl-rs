@@ -29,7 +29,7 @@ pub trait SpinnerExt: RangerExt {
 /// Trait for button widgets.
 ///
 /// Provides methods for creating and configuring button widgets.
-pub trait ButtonExt: InputExt<bool> + TextExt {
+pub trait ButtonExt: TextExt {
     fn new(prt: &impl ContainerExt) -> Self {
         let elm = widget_from_efl::<Self>(unsafe { elm_button_add(prt.as_raw()) })
             .with_defaults()
