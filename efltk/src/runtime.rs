@@ -1,4 +1,4 @@
-use efltk_sys::{Ecore_Timer, Evas_Object};
+use efltk_sys::Ecore_Timer;
 use std::{cell::Cell, marker::PhantomData, ptr::NonNull, rc::Rc};
 
 pub(crate) struct TimerState {
@@ -57,7 +57,7 @@ impl Drop for Timer {
     }
 }
 
-/// Opaque Elementary item. Not an [`Evas_Object`].
+/// Opaque Elementary item. Not an `Evas_Object`.
 ///
 /// The generated bindings often collapse `Elm_Object_Item` and `Evas_Object`
 /// because both are typedefs of `Eo`. Handles keep them distinct so an item

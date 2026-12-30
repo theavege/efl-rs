@@ -18,7 +18,7 @@ fn naviframe_items(obj: *mut Evas_Object) -> *mut Vec<WidgetItem> {
         if !existing.is_null() {
             return existing;
         }
-        let items = Box::into_raw(Box::new(Vec::new()));
+        let items = std::boxed::Box::into_raw(std::boxed::Box::new(Vec::new()));
         evas_object_data_set(obj, key, items as *const c_void);
         evas_object_event_callback_add(
             obj,
@@ -37,7 +37,7 @@ unsafe extern "C" fn free_naviframe_items(
     _event_info: *mut c_void,
 ) {
     if !data.is_null() {
-        drop(unsafe { Box::from_raw(data as *mut Vec<WidgetItem>) });
+        drop(unsafe { std::boxed::Box::from_raw(data as *mut Vec<WidgetItem>) });
     }
 }
 
