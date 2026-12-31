@@ -95,10 +95,6 @@ pub trait SelectorExt: InputExt<i32> {
         Ok(self)
     }
 }
-/// Trait for slider widgets.
-///
-/// Provides methods for creating and configuring slider widgets.
-
 /// Trait for list widgets.
 ///
 /// Provides methods for creating and configuring list widgets.
@@ -183,8 +179,6 @@ pub trait GenlistExt: SelectorExt {
     }
 }
 
-/// Trait for virtual-coordinate grid widgets.
-
 /// Trait for gengrid widgets (virtualized grid, label items).
 pub trait GengridExt: SelectorExt {
     fn new(prt: &impl ContainerExt) -> Self {
@@ -195,8 +189,6 @@ pub trait GengridExt: SelectorExt {
         elm
     }
 }
-
-/// Trait for slideshow widgets (image-file items).
 
 /// Trait for multibuttonentry widgets.
 pub trait MultibuttonentryExt: SelectorExt {

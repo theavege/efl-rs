@@ -382,8 +382,7 @@ pub trait NotifyExt: ContainerExt {
     }
 }
 
-/// Trait for photo widgets.
-
+/// Trait for grid widgets (virtual coordinates).
 pub trait GridExt: ContainerExt {
     fn new(prt: &impl ContainerExt) -> Self {
         let elm = widget_from_efl::<Self>(unsafe { elm_grid_add(prt.as_raw()) })
@@ -444,8 +443,6 @@ pub trait HoverExt: ContainerExt {
         }
     }
 }
-
-/// Trait for context-popup widgets.
 
 /// Trait for bubble widgets.
 pub trait BubbleExt: TextExt + ContainerExt {

@@ -120,6 +120,9 @@ pub trait RangerExt: InputExt<f64> {
     }
 }
 
+/// Trait for slider widgets.
+///
+/// Provides methods for creating and configuring slider widgets.
 pub trait SliderExt: RangerExt + OrientExt {
     fn new(prt: &impl ContainerExt) -> Self {
         let elm = widget_from_efl::<Self>(unsafe { elm_slider_add(prt.as_raw()) })
@@ -818,6 +821,7 @@ pub trait PhotocamExt: WidgetExt {
     }
 }
 
+/// Trait for slideshow widgets (image-file items).
 pub trait SlideshowExt: WidgetExt {
     fn new(prt: &impl ContainerExt) -> Self {
         let elm =
