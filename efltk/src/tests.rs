@@ -9,10 +9,10 @@ mod widget_tests {
     use crate::{
         Actionslider, Bg, Box, Bubble, Button, Calendar, Check, Clock, ColorSelector, Combobox,
         Conformant, Ctxpopup, Datetime, Dayselector, Diskselector, Entry, FileEntry, FileSelector,
-        Flip, Frame, Gengrid, Genlist, Glview, Grid, Hover, Hoversel, Icon, Image, Index, Label,
-        Layout, List, Menu, Multibuttonentry, Naviframe, Notify, Panel, Panes, Photo, Popup,
-        ProgressBar, Radio, Scroller, SegmentControl, Separator, Slider, Slideshow, Spinner, Table,
-        Toolbar, Window,
+        Flip, Frame, Gengrid, Genlist, Grid, Hover, Hoversel, Icon, Image, Index, Label, Layout,
+        List, Menu, Multibuttonentry, Naviframe, Notify, Panel, Panes, Photo, Popup, ProgressBar,
+        Radio, Scroller, SegmentControl, Separator, Slider, Slideshow, Spinner, Table, Toolbar,
+        Window,
     };
 
     #[test]
@@ -54,6 +54,8 @@ mod widget_tests {
         let _ = crate::Video::default();
         #[cfg(feature = "web")]
         let _ = crate::Web::default();
+        #[cfg(feature = "game")]
+        let _ = crate::Glview::default();
     }
 
     #[test]
@@ -93,6 +95,8 @@ mod widget_tests {
         assert!(!crate::Video::default().is_set());
         #[cfg(feature = "web")]
         assert!(!crate::Web::default().is_set());
+        #[cfg(feature = "game")]
+        assert!(!crate::Glview::default().is_set());
     }
 
     #[test]
@@ -430,7 +434,6 @@ mod widget_tests {
         fn requires_selector_ext<T: SelectorExt>(_: &T) {}
         fn requires_gengrid_ext<T: GengridExt>(_: &T) {}
         fn requires_slideshow_ext<T: SlideshowExt>(_: &T) {}
-        fn requires_glview_ext<T: GlviewExt>(_: &T) {}
         fn requires_conformant_ext<T: ConformantExt>(_: &T) {}
         fn requires_layout_ext<T: LayoutExt>(_: &T) {}
         fn requires_multibuttonentry_ext<T: MultibuttonentryExt>(_: &T) {}
@@ -439,7 +442,6 @@ mod widget_tests {
         assert!(!Combobox::default().is_set());
         assert!(!Conformant::default().is_set());
         assert!(!Gengrid::default().is_set());
-        assert!(!Glview::default().is_set());
         assert!(!Layout::default().is_set());
         assert!(!Multibuttonentry::default().is_set());
         assert!(!Slideshow::default().is_set());
@@ -451,7 +453,6 @@ mod widget_tests {
         requires_selector_ext(&Combobox::default());
         requires_gengrid_ext(&Gengrid::default());
         requires_slideshow_ext(&Slideshow::default());
-        requires_glview_ext(&Glview::default());
         requires_conformant_ext(&Conformant::default());
         requires_layout_ext(&Layout::default());
         requires_multibuttonentry_ext(&Multibuttonentry::default());
@@ -462,14 +463,6 @@ mod widget_tests {
         Slideshow::default().next();
         Slideshow::default().previous();
         assert_eq!(Slideshow::default().length(), 0);
-        Glview::default().changed();
-        assert!(Glview::default().gl_api().is_none());
-        assert_eq!(Glview::default().gl_size(), (0, 0));
-        Glview::default().with_init(|| {});
-        Glview::default().with_render(|_, _, _| {});
-        Glview::default().with_key_down(|_| {});
-        Glview::default().with_mouse_down(|_, _, _| {});
-        Glview::default().with_tick(0.1, |_| {});
         assert!(!Layout::default().set_file("missing.edj", ""));
         Multibuttonentry::default().clear();
         Combobox::default().hover_end();
@@ -524,6 +517,24 @@ mod widget_tests {
         assert!(!web.is_set());
         requires_web_ext(&web);
         assert!(!web.set_url("https://example.com"));
+    }
+
+    #[cfg(feature = "game")]
+    #[test]
+    fn test_game_feature_api() {
+        fn requires_glview_ext<T: GlviewExt>(_: &T) {}
+
+        let view = crate::Glview::default();
+        assert!(!view.is_set());
+        requires_glview_ext(&view);
+        view.changed();
+        assert!(view.gl_api().is_none());
+        assert_eq!(view.gl_size(), (0, 0));
+        view.with_init(|| {});
+        view.with_render(|_, _, _| {});
+        view.with_key_down(|_| {});
+        view.with_mouse_down(|_, _, _| {});
+        view.with_tick(0.1, |_| {});
     }
 }
 
