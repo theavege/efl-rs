@@ -147,6 +147,7 @@ mod spawn_main_tests {
 
     #[test]
     fn schedules_worker_closure_on_main_loop_thread() {
+        let _efl = super::super::lock_efl();
         unsafe {
             ecore_init();
         }

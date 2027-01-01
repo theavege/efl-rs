@@ -93,14 +93,16 @@ impl Drop for EflLifecycleGuard {
 /// }
 /// ```
 pub fn run_with_guard(func: impl Fn() -> (crate::Window, crate::Timer)) -> EflResult<()> {
+    let _efl = super::lock_efl();
     let c_args: Vec<CString> = std::env::args()
         .map(|arg| arg.to_cstring())
         .collect::<EflResult<_>>()?;
 
-    let c_args_ptr: Vec<*const i8> = c_args.iter().map(|arg| arg.as_ptr()).collect();
+    // `elm_init` follows the C `main` contract: `argv[argc]` is null.
+    let mut c_args_ptr: Vec<*mut i8> = c_args.iter().map(|arg| arg.as_ptr() as *mut i8).collect();
+    c_args_ptr.push(std::ptr::null_mut());
 
-    let init_count =
-        unsafe { elm_init(c_args_ptr.len() as i32, c_args_ptr.as_ptr() as *mut *mut i8) };
+    let init_count = unsafe { elm_init((c_args_ptr.len() - 1) as i32, c_args_ptr.as_mut_ptr()) };
     if init_count <= 0 {
         return Err(EflError::Other("EFL initialization failed".to_string()));
     }
@@ -158,6 +160,9 @@ mod lifecycle_tests {
 
     #[test]
     fn run_with_guard_shuts_down_when_creator_panics() {
+        // Hold the lock across the follow-up init too. `run_with_guard` locks
+        // again on this thread; another test must not enter EFL in between.
+        let _efl = super::super::lock_efl();
         let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             let _ = run_with_guard(|| panic!("creator panicked"));
         }));
