@@ -29,4 +29,4 @@ chrono = { version = "0.4" }
 serde = { version="1", features = ["derive"] }
 serde_json = { version = "1" }
 regex = { version = "1.12" }
-walkdir = { version = "2.5" }
+walkdir = { version = "3.1" }
