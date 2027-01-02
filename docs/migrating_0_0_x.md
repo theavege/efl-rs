@@ -19,15 +19,29 @@ moved widget references between threads should send data instead and use
 
 ## Retain callback owners
 
-Keep `Timer` and `ComponentMount` handles alive for as long as their callbacks
-should run. Dropping or stopping those handles releases the callback state.
-Widget callbacks are released when the native widget is deleted.
+Keep `Timer` handles alive for as long as their callbacks should run.
+`Component::mount` returns a `Timer`; dropping or stopping it releases the
+callback state. Widget callbacks are released when the native widget is deleted.
 
 ## Raw-pointer construction
 
 Raw-pointer constructors are `unsafe`. Existing integrations using `from_raw`
 need an explicit safety argument that the pointer is valid, has the expected
-EFL type, and is used only on the EFL main thread.
+EFL type, and is used only on the EFL main thread. `WidgetItem::from_raw` and
+`WidgetItem::as_raw` take `*mut ElmObjectItem`, not `*mut Evas_Object`. Widget
+`content` reports whether a part has content (`bool`); it does not return an
+item.
+
+## Button and frame values
+
+`Button` is not an `InputExt<bool>`. `set_value(true)` used to disable the
+button; call `set_disabled` instead. `Frame` collapse is `collapsed` /
+`set_collapsed` / `with_collapsed`, not `value` / `set_value`. Callbacks
+(`with_callback`, `with_signal`, `do_callback`) are on `WidgetExt`, so buttons
+and frames still take them.
+
+`Component::mount`'s timer stops when its parent widget is deleted. `handle`
+returns `true` to request `update`.
 
 ## Verify selector behavior
 
