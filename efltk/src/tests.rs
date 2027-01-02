@@ -9,10 +9,10 @@ mod widget_tests {
     use crate::{
         Actionslider, Bg, Box, Bubble, Button, Calendar, Check, Clock, ColorSelector, Combobox,
         Conformant, Ctxpopup, Datetime, Dayselector, Diskselector, Entry, FileEntry, FileSelector,
-        Flip, Frame, Gengrid, Genlist, Glview, Grid, Hover, Hoversel, Icon, Image, Index, Label,
-        Layout, List, Menu, Multibuttonentry, Naviframe, Notify, Panel, Panes, Photo, Popup,
-        ProgressBar, Radio, Scroller, SegmentControl, Separator, Slider, Slideshow, Spinner, Table,
-        Toolbar, Window,
+        Flip, Frame, Gengrid, Genlist, Grid, Hover, Hoversel, Icon, Image, Index, Label, Layout,
+        List, Menu, Multibuttonentry, Naviframe, Notify, Panel, Panes, Photo, Popup, ProgressBar,
+        Radio, Scroller, SegmentControl, Separator, Slider, Slideshow, Spinner, Table, Toolbar,
+        Window,
     };
 
     #[test]
@@ -54,6 +54,8 @@ mod widget_tests {
         let _ = crate::Video::default();
         #[cfg(feature = "web")]
         let _ = crate::Web::default();
+        #[cfg(feature = "game")]
+        let _ = crate::Glview::default();
     }
 
     #[test]
@@ -93,6 +95,8 @@ mod widget_tests {
         assert!(!crate::Video::default().is_set());
         #[cfg(feature = "web")]
         assert!(!crate::Web::default().is_set());
+        #[cfg(feature = "game")]
+        assert!(!crate::Glview::default().is_set());
     }
 
     #[test]
@@ -214,9 +218,7 @@ mod widget_tests {
         fn requires_input_ext_string<T: InputExt<String>>(_: &T) {}
         fn requires_input_ext_color<T: InputExt<(i32, i32, i32, i32)>>(_: &T) {}
 
-        requires_input_ext_bool(&Button::default());
         requires_input_ext_bool(&Check::default());
-        requires_input_ext_bool(&Frame::default());
 
         requires_input_ext_i32(&List::default());
         requires_input_ext_i32(&Menu::default());
@@ -288,6 +290,8 @@ mod widget_tests {
         requires_file_entry_ext(&FileEntry::default());
         requires_file_sel_ext(&FileSelector::default());
         requires_frame_ext(&Frame::default());
+        assert!(!Frame::default().collapsed());
+        Frame::default().set_collapsed(true);
         requires_icon_ext(&Icon::default());
         requires_image_ext(&Image::default());
         requires_label_ext(&Label::default());
@@ -430,7 +434,6 @@ mod widget_tests {
         fn requires_selector_ext<T: SelectorExt>(_: &T) {}
         fn requires_gengrid_ext<T: GengridExt>(_: &T) {}
         fn requires_slideshow_ext<T: SlideshowExt>(_: &T) {}
-        fn requires_glview_ext<T: GlviewExt>(_: &T) {}
         fn requires_conformant_ext<T: ConformantExt>(_: &T) {}
         fn requires_layout_ext<T: LayoutExt>(_: &T) {}
         fn requires_multibuttonentry_ext<T: MultibuttonentryExt>(_: &T) {}
@@ -439,7 +442,6 @@ mod widget_tests {
         assert!(!Combobox::default().is_set());
         assert!(!Conformant::default().is_set());
         assert!(!Gengrid::default().is_set());
-        assert!(!Glview::default().is_set());
         assert!(!Layout::default().is_set());
         assert!(!Multibuttonentry::default().is_set());
         assert!(!Slideshow::default().is_set());
@@ -451,7 +453,6 @@ mod widget_tests {
         requires_selector_ext(&Combobox::default());
         requires_gengrid_ext(&Gengrid::default());
         requires_slideshow_ext(&Slideshow::default());
-        requires_glview_ext(&Glview::default());
         requires_conformant_ext(&Conformant::default());
         requires_layout_ext(&Layout::default());
         requires_multibuttonentry_ext(&Multibuttonentry::default());
@@ -462,14 +463,6 @@ mod widget_tests {
         Slideshow::default().next();
         Slideshow::default().previous();
         assert_eq!(Slideshow::default().length(), 0);
-        Glview::default().changed();
-        assert!(Glview::default().gl_api().is_none());
-        assert_eq!(Glview::default().gl_size(), (0, 0));
-        Glview::default().with_init(|| {});
-        Glview::default().with_render(|_, _, _| {});
-        Glview::default().with_key_down(|_| {});
-        Glview::default().with_mouse_down(|_, _, _| {});
-        Glview::default().with_tick(0.1, |_| {});
         assert!(!Layout::default().set_file("missing.edj", ""));
         Multibuttonentry::default().clear();
         Combobox::default().hover_end();
@@ -524,6 +517,24 @@ mod widget_tests {
         assert!(!web.is_set());
         requires_web_ext(&web);
         assert!(!web.set_url("https://example.com"));
+    }
+
+    #[cfg(feature = "game")]
+    #[test]
+    fn test_game_feature_api() {
+        fn requires_glview_ext<T: GlviewExt>(_: &T) {}
+
+        let view = crate::Glview::default();
+        assert!(!view.is_set());
+        requires_glview_ext(&view);
+        view.changed();
+        assert!(view.gl_api().is_none());
+        assert_eq!(view.gl_size(), (0, 0));
+        view.with_init(|| {});
+        view.with_render(|_, _, _| {});
+        view.with_key_down(|_| {});
+        view.with_mouse_down(|_, _, _| {});
+        view.with_tick(0.1, |_| {});
     }
 }
 
@@ -637,14 +648,12 @@ mod timer_tests {
     #[test]
     fn test_timer_creation() {
         let timer = Timer::default();
-        assert!(timer.0.is_none());
         assert!(!timer.is_set());
     }
 
     #[test]
     fn test_timer_from_raw() {
         let timer = unsafe { Timer::from_raw(std::ptr::null_mut()) };
-        assert!(timer.0.is_none());
         assert!(!timer.is_set());
     }
 
@@ -675,9 +684,9 @@ mod widget_item_tests {
     #[test]
     fn test_widget_item_as_raw_panics_on_empty() {
         let item = WidgetItem::default();
-        let result = std::panic::catch_unwind(|| {
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
             item.as_raw();
-        });
+        }));
         assert!(result.is_err());
     }
 }
@@ -782,8 +791,6 @@ mod naviframe_tests {
     #[test]
     fn test_naviframe_default() {
         let nav = Naviframe::default();
-        assert!(nav.obj.is_none());
-        assert_eq!(nav.lst.borrow().len(), 0);
         assert!(!nav.is_set());
     }
 
@@ -791,7 +798,7 @@ mod naviframe_tests {
     fn test_naviframe_set_top_empty() {
         let nav = Naviframe::default();
         nav.set_top(0);
-        assert_eq!(nav.lst.borrow().len(), 0);
+        assert!(!nav.is_set());
     }
 
     #[test]
@@ -895,8 +902,8 @@ mod panes_tests {
     #[test]
     fn test_panes_content_parts() {
         let panes = Panes::default();
-        assert!(panes.content("left").is_none());
-        assert!(panes.content("right").is_none());
+        assert!(!panes.content("left"));
+        assert!(!panes.content("right"));
     }
 }
 

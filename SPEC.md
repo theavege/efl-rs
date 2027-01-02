@@ -2,7 +2,7 @@
 
 | Status | Architecture and release requirements for the pre-1.0 project |
 | --- | --- |
-| Current crate versions | `efltk` and `efltk-sys` 0.0.8 |
+| Current crate versions | `efltk` and `efltk-sys` 0.0.9 |
 | First stable target | 0.1.0 |
 
 This document describes the project's purpose, current architecture, public
@@ -92,9 +92,11 @@ Concrete widget types (`Window`, `Button`, `Label`, containers, selectors, and
 others) are lightweight handles over EFL objects. The prelude groups shared
 capabilities into traits such as:
 
-- `WidgetExt`: common object operations and access to raw pointers.
+- `WidgetExt`: common object operations, signals, and access to raw pointers.
 - `ContainerExt`: adding and managing child content.
-- `TextExt` and `InputExt<T>`: text and value access.
+- `TextExt` and `InputExt<T>`: text, and a value only when the widget edits one.
+  `Button` and `Frame` are not `InputExt`: disabled and collapsed stay on
+  `WidgetExt::set_disabled` and `FrameExt::set_collapsed`.
 - `OrientExt`, `RangerExt`, and `SelectorExt`: shared widget behavior.
 - Widget-specific extension traits: creation and functionality unique to a
   particular widget.
@@ -106,11 +108,13 @@ should use consistent `try_add`, `length`, and `clear` behavior.
 
 ### Features
 
-The `web`, `map`, `video`, and `photocam` Cargo features gate their associated
-widget wrappers. They are enabled by default today; `--no-default-features`
-selects the core API. Feature flags must remain additive: enabling or disabling
-one optional widget group must not silently change the behavior of unrelated
-widgets. CI should compile both the minimal and all-feature configurations.
+The `web`, `map`, `video`, `photocam`, and `game` Cargo features cfg-gate their
+Rust wrappers. They are enabled by default today except `game`;
+`--no-default-features` selects the core API. These flags do not change what
+`efltk-sys` generates or links: Elementary is still bound as a whole. Feature
+flags must remain additive: enabling or disabling one optional widget group
+must not silently change the behavior of unrelated widgets. CI should compile
+both the minimal and all-feature configurations.
 
 ### Error handling
 
@@ -130,33 +134,28 @@ EFL owns widget and item allocations. Rust wrappers are non-owning handles;
 creating or dropping a wrapper does not create or delete the native object.
 Containers own child objects, and item collections own their items.
 
-The current handle representation stores an optional non-null native pointer.
-`Default` creates an empty wrapper. `is_set()` means that the wrapper contains a
-pointer; it does **not** query whether EFL has since deleted that object.
+`Default` creates an empty wrapper. Safe widget and item handles are pure
+pointers. Liveness is a thread-local set: `del()` removes the pointer before
+the native delete, and deletion of a parent removes each child when EFL deletes
+that child. `is_set()` is membership in the set. A missing pointer is an empty
+handle, and safe methods must not pass it to EFL. Item handles use
+`ElmObjectItem`, which is not an `Evas_Object`. Per-object Rust state is stored
+in native object data so every alias, including one built by `from_raw` or
+`parent()`, sees the same state. The Rust type system does not tie child
+lifetimes to parent lifetimes; this runtime set is what prevents safe
+operations from using deleted objects. Raw-pointer constructors remain `unsafe`
+and must be given a live pointer of the right type on the EFL thread. They
+register that pointer; they do not keep a private liveness flag.
 
-Calling `del()` on an object, deleting an item, or deleting a parent invalidates
-all Rust handles to the deleted native object and its descendants. The current
-types do not tie child lifetimes to parent lifetimes, and aliases are not
-updated when another handle deletes the object. Calling a safe method through
-such an invalidated handle is therefore a release-blocking soundness risk.
-
-### Required decision before 0.1.0
-
-Choose and implement one coherent invalidation contract:
-
-1. Track native deletion so all aliases become detectably empty before any safe
-   operation can use the pointer; or
-2. Redesign destructive/raw operations and handle construction so invalidation
-   cannot be reached through safe Rust, with explicit unsafe contracts for
-   operations that can invalidate other handles.
-
-Document the selected model in the memory guide and cover deletion through a
-widget, item, and parent with tests. Do not describe `is_set()` as proof that a
-native object is still alive.
+This invalidation model is implemented, documented in the memory guide, and
+covered by runtime tests for widgets and items. Keep those guarantees covered
+as destructive operations evolve.
 
 Raw-pointer constructors for widgets, items, timers, and GL API tables are
-`unsafe`. Their safety documentation must require a pointer of the right type,
-from the active EFL instance/thread, that remains valid for every use.
+`unsafe`. Widget and item constructors must receive a pointer of the matching
+native type from the active EFL thread, live at the call. Timer and GL
+constructors must remain valid for every use, because those handles are not in
+the widget live set.
 
 ## 5. Threading, callbacks, and runtime lifecycle
 
@@ -166,11 +165,8 @@ EFL objects are confined to the thread that initializes and runs EFL. Widget,
 timer, and item handles must remain `!Send` and `!Sync`.
 
 `spawn_main` is intended to marshal work from worker threads to the EFL thread.
-Its current signature accepts a non-`Send` closure and its implementation
-creates an Ecore timer directly. Before this API can promise cross-thread use,
-it must require `Send + 'static` and use an EFL-supported thread-safe dispatch
-mechanism. Otherwise it must be explicitly restricted to calls already made
-on the EFL thread. The threading guide and implementation must agree.
+It requires a `Send + 'static` closure and uses Ecore's thread-safe main-loop
+dispatch mechanism. The closure executes asynchronously on the EFL thread.
 
 ### Callbacks
 
@@ -192,13 +188,17 @@ an `extern "C"` callback boundary; current callback trampolines use
 - `Timer::del()` stops the native timer and releases its callback. Timer
   creation failure must also release the callback allocation.
 - `Component::mount` creates the component view and polls its event channel on
-  the EFL loop. It returns a `ComponentMount`; callers must retain that handle
-  for the component's active lifetime and stop it before deleting its parent.
-  `Component::run` owns its top-level mount through shutdown.
+  the EFL loop. It returns a `Timer`; callers keep it alive while the component
+  should run. The timer stops when dropped and also stops itself when the
+  parent widget leaves the live set, so parent deletion does not keep polling
+  child handles. `handle` returns `true` when that tick should call `update`.
+  If EFL cannot create the timer, `mount` returns an empty timer after the
+  view has been built. `Component::run` owns its top-level mount through
+  shutdown.
 
-Current gap: `run` returns `EflResult<()>`, but the implementation does not
-currently convert the return value of `elm_init` into an error. The runtime
-contract and implementation must be reconciled before stable release.
+`run_with_guard` checks the return value of `elm_init` and returns an error if
+initialization fails. Since `run` delegates to it, initialization failures are
+propagated through both entry points.
 
 ## 6. `Component` architecture
 
@@ -210,18 +210,17 @@ A component separates four roles:
 - `update`: reflects changed model state into existing widgets.
 
 `mount` builds the view, applies initial state, then periodically drains queued
-events and calls `update` when `handle` reports that rendering is needed. The
-mount handle is the owner of this polling lifetime. Current behavior polls each
-component's channel on a 40 ms Ecore timer, including when no events are queued;
-the cost and latency of that policy should be measured before scaling it to
-large numbers of mounted components.
+events and calls `update` when `handle` reports that rendering is needed
+(`true` from any event in the tick). The mount handle is the owner of this
+polling lifetime. Current behavior polls each component's channel on a 160 ms
+Ecore timer, including when no events are queued; the cost and latency of that
+policy should be measured before scaling it to large numbers of mounted
+components. If the parent is no longer in the live set, the timer callback
+returns `false` and releases the view before the next `update`.
 
-Before 0.1.0, document the meaning of the `bool` returned by `handle`, define
-how a component reports mount or timer creation failure, and ensure parent
-widget removal stops polling before child handles become invalid. Avoid adding
-new framework abstractions until those lifecycle guarantees are clear. `State`
-currently must implement `Default`; decide whether a `mount_with(initial_state)`
-entry point is needed for restored or caller-supplied state.
+`State` must implement `Default`. A `mount_with(initial_state)` entry point is
+not required for 0.1.0. Do not add further framework abstractions until the
+160 ms poll has a measured replacement.
 
 ## 7. Build, platform, and configuration support
 
@@ -250,8 +249,8 @@ match the enabled matrix, and all three platforms must be restored before the
 
 The 0.1.0 release is ready when all of the following are true:
 
-1. The ownership/invalidation decision above is implemented, documented, and
-   covered by tests; no safe API path can use a deleted native handle.
+1. The implemented ownership/invalidation guarantees remain documented and
+   covered by tests; no safe API path can use a deleted tracked native handle.
 2. Cross-thread dispatch has a sound `Send` contract and uses a thread-safe EFL
    mechanism, or the API/docs clearly limit it to the EFL thread.
 3. Initialization errors, timer creation failures, callback cleanup, and
@@ -268,9 +267,9 @@ The 0.1.0 release is ready when all of the following are true:
 
 ## 9. Recommended order of work
 
-1. Resolve handle invalidation and `spawn_main` thread-safety first; these
-   define what the safe API can promise.
-2. Align `run`, `Timer`, `ComponentMount`, and callback error behavior with those
+1. Preserve the implemented handle-invalidation guarantees and verify
+   `spawn_main` thread-safety; these define what the safe API can promise.
+2. Align `run`, `Timer`, and callback error behavior with those
    ownership and threading contracts.
 3. Complete fallible API coverage and document legacy convenience behavior.
 4. Keep the platform/feature CI matrix and runtime tests truthful and reliable.

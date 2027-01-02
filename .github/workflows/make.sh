@@ -31,11 +31,11 @@ if ((${#})); then
         build)
             cargo check --workspace --no-default-features
             cargo check --workspace --all-features
-            cargo clippy --quiet --workspace --lib --examples -- -D warnings
+            cargo clippy --quiet --workspace --all-features --lib --examples -- -D warnings
             cargo test --workspace --lib
             cargo test -p efltk --doc
             cargo doc --workspace --all-features --no-deps
-            cargo build --release --workspace --examples
+            cargo build --release --workspace --all-features --examples
             cargo fmt --check --all
             ;;
     esac
